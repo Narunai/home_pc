@@ -8,11 +8,9 @@ set -euo pipefail
 TUNNEL_TOKEN="${1:-homepc-frp-2026}"
 CONTROL_PORT="${2:-7000}"
 
-# Stop legacy frps if present so ports 7000 and 8787 are free
-if systemctl list-unit-files | grep -q '^frps\.service'; then
-  systemctl stop frps || true
-  systemctl disable frps || true
-fi
+# Stop legacy frps unconditionally so ports 7000 and 8787 are free
+systemctl disable --now frps 2>/dev/null || true
+pkill -x frps 2>/dev/null || true
 
 RAW_URL="https://raw.githubusercontent.com/Narunai/home_pc/main/deploy/aws-bangkok/tunnel_server.py"
 echo "Downloading ${RAW_URL}..."
@@ -37,6 +35,7 @@ EOF
 systemctl daemon-reload
 systemctl enable homepc-tunnel
 systemctl restart homepc-tunnel
+sleep 1
 systemctl --no-pager status homepc-tunnel | head -n 12
 
 PUBLIC_IP="$(curl -sS https://checkip.amazonaws.com | tr -d '[:space:]')"
