@@ -3,286 +3,626 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Home PC Studio — Phone Mirror &amp; Control</title>
+  <title>Home PC Studio — Notepad Edition</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("homepc_theme") === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      } catch (_) {}
+    })();
+  </script>
   <style>
     :root {
-      --bg: #0b1220;
-      --panel: #111b2e;
-      --panel-2: #17233b;
-      --border: #223250;
-      --accent: #2dd4bf;
-      --accent-2: #38bdf8;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --danger: #f87171;
-      --warn: #fbbf24;
+      --bg: #ffffff;
+      --chrome: #f3f3f3;
+      --surface: #f9f9f9;
+      --stage: #fafafa;
+      --hover: #eaeaea;
+      --border: #e5e5e5;
+      --bar-track: #ebebeb;
+      --text: #1f1f1f;
+      --muted: #616161;
+      --accent: #0067c0;
+      --accent-hover: #005a9e;
+      --danger: #c42b1c;
+      --live: #107c10;
+      --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "Cascadia Code", "Consolas", monospace;
     }
-    * { box-sizing: border-box; }
+
+    html[data-theme="dark"] {
+      --bg: #1e1e1e;
+      --chrome: #272727;
+      --surface: #252525;
+      --stage: #161616;
+      --hover: #323232;
+      --border: #383838;
+      --bar-track: #333333;
+      --text: #e8e8e8;
+      --muted: #a0a0a0;
+      --accent: #4cc2ff;
+      --accent-hover: #70ceff;
+      --danger: #f48771;
+      --live: #6ccb5f;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-family: var(--font-sans);
       background: var(--bg);
       color: var(--text);
       height: 100vh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      -webkit-font-smoothing: antialiased;
     }
-    header {
-      height: 54px;
-      background: var(--panel);
+
+    /* Windows 11 Notepad Top Tab Bar */
+    .tab-bar {
+      height: 38px;
+      background: var(--chrome);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-end;
+      padding: 6px 10px 0 10px;
+      gap: 8px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .np-tab {
+      height: 32px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-bottom: 1px solid var(--bg);
+      border-radius: 7px 7px 0 0;
+      margin-bottom: -1px;
+      padding: 0 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      min-width: 190px;
+    }
+
+    .np-tab-mark {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .spacer {
+      flex: 1;
+    }
+
+    .theme-btn {
+      align-self: center;
+      margin-bottom: 4px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 4px 10px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .theme-btn:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    /* Notepad Menu / Action Bar */
+    .menu-bar {
+      height: 36px;
+      background: var(--bg);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
-      padding: 0 16px;
-      gap: 12px;
+      padding: 0 10px;
+      gap: 2px;
+      flex-shrink: 0;
+      overflow-x: auto;
+      user-select: none;
+    }
+
+    .menu-item {
+      background: transparent;
+      border: none;
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .menu-item:hover {
+      background: var(--hover);
+    }
+
+    .menu-item.accent {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .menu-sep {
+      width: 1px;
+      height: 16px;
+      background: var(--border);
+      margin: 0 6px;
       flex-shrink: 0;
     }
-    .logo {
-      width: 32px; height: 32px;
-      border-radius: 9px;
-      background: linear-gradient(135deg, #0d253f, #14b8a6);
-      display: grid; place-items: center;
-      font-weight: 700; font-size: 16px; color: #fff;
-    }
-    header h1 { font-size: 15px; margin: 0; font-weight: 600; }
-    .pill {
-      font-size: 12px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: #64748b;
-    }
-    .dot.live { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
-    .spacer { flex: 1; }
+
+    /* Main Split Workspace */
     main {
       flex: 1;
       display: grid;
-      grid-template-columns: 1.35fr 0.95fr;
-      gap: 12px;
-      padding: 12px;
+      grid-template-columns: 1.4fr 1fr;
       overflow: hidden;
+      min-height: 0;
     }
-    @media (max-width: 900px) {
-      main { grid-template-columns: 1fr; overflow-y: auto; }
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .card-head {
-      padding: 10px 14px;
-      background: var(--panel-2);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      font-weight: 600;
-    }
-    .btn {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 5px 10px;
-      font-size: 12px;
-      cursor: pointer;
-    }
-    .btn:hover { border-color: var(--accent); color: var(--accent); }
-    .btn-primary {
-      background: #0f766e;
-      border-color: #14b8a6;
-      color: #fff;
-    }
-    .btn-primary:hover { background: #0d9488; color: #fff; }
-    .btn-danger { color: var(--danger); }
-    .btn-danger:hover { border-color: var(--danger); }
 
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(320px, 1fr) auto;
+        overflow-y: auto;
+      }
+    }
+
+    /* Left Pane: Phone Mirror Canvas */
     .stage {
-      flex: 1;
-      background: #050810;
+      background: var(--stage);
+      border-right: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
       position: relative;
       overflow: hidden;
-      min-height: 360px;
+      min-height: 320px;
+      padding: 16px;
     }
+
+    @media (max-width: 900px) {
+      .stage {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+    }
+
     #phoneCanvas {
       max-width: 100%;
       max-height: 100%;
       display: none;
       transition: transform 0.2s ease;
-    }
-    .empty-stage {
-      text-align: center;
-      color: var(--muted);
-      padding: 24px;
-      max-width: 420px;
-    }
-    .empty-stage h2 { color: var(--text); font-size: 16px; margin: 0 0 8px; }
-    .empty-stage p { font-size: 13px; line-height: 1.5; margin: 6px 0; }
-    .code-box {
-      background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin-top: 12px;
-      text-align: left;
-      font-size: 12px;
-      font-family: Consolas, monospace;
-      color: var(--accent);
+      background: #000000;
     }
 
-    .right-col {
+    .empty-stage {
+      max-width: 420px;
+      width: 100%;
+      text-align: left;
+      color: var(--muted);
+    }
+
+    .empty-stage h2 {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0 0 8px 0;
+    }
+
+    .empty-stage p {
+      font-size: 13px;
+      line-height: 1.65;
+      margin: 4px 0;
+    }
+
+    .code-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    /* Right Pane: Flat Notepad Inspector & App Launcher */
+    .inspector {
+      background: var(--bg);
+      overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      overflow-y: auto;
-      padding-right: 2px;
     }
-    .section-body { padding: 12px 14px; font-size: 13px; }
-    .metric { margin-bottom: 10px; }
-    .metric-row { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; }
-    .bar { height: 7px; border-radius: 99px; background: #1e293b; overflow: hidden; }
-    .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); width: 0%; transition: width 0.3s; }
+
+    .doc-section {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .doc-section:last-child {
+      border-bottom: none;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0 0 14px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Ultra-thin Metrics */
+    .metric {
+      margin-bottom: 12px;
+    }
+
+    .metric:last-of-type {
+      margin-bottom: 16px;
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 12.5px;
+      margin-bottom: 5px;
+    }
+
+    .metric-row span:first-child {
+      color: var(--muted);
+    }
+
+    .metric-row span:last-child {
+      font-variant-numeric: tabular-nums;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    .bar {
+      height: 3px;
+      border-radius: 2px;
+      background: var(--bar-track);
+      overflow: hidden;
+    }
+
+    .bar > div {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+
+    /* Key-Value Rows */
+    .kv-list {
+      border-top: 1px solid var(--border);
+    }
+
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+
+    .kv:last-child {
+      border-bottom: none;
+    }
+
+    .kv-label {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .kv-val {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .kv code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Buttons */
+    .btn {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 10px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: var(--hover);
+    }
+
+    .btn-accent {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 500;
+    }
+
+    html[data-theme="dark"] .btn-accent {
+      color: #111111;
+    }
+
+    .btn-accent:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-text {
+      background: transparent;
+      border: none;
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--accent);
+      cursor: pointer;
+    }
+
+    .btn-text:hover {
+      background: var(--hover);
+    }
+
+    .btn-text.danger {
+      color: var(--danger);
+    }
+
+    /* Flat Ruled App List */
+    .apps-list {
+      border-top: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
 
     .app-item {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      margin-bottom: 8px;
+      padding: 8px 4px;
+      border-bottom: 1px solid var(--border);
     }
-    .app-info { flex: 1; min-width: 0; }
-    .app-name { font-size: 13px; font-weight: 600; }
-    .app-cmd { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .app-item:hover {
+      background: var(--surface);
+    }
+
+    .app-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .app-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .app-cmd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
 
     .add-form {
       display: grid;
-      grid-template-columns: 1fr 1.4fr auto;
+      grid-template-columns: 0.9fr 1.3fr auto;
       gap: 6px;
-      margin-top: 8px;
     }
+
     input {
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 8px;
+      border-radius: 5px;
+      padding: 6px 9px;
+      font-family: var(--font-sans);
       font-size: 12px;
       outline: none;
+      min-width: 0;
     }
-    input:focus { border-color: var(--accent); }
-    .kv {
+
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    input::placeholder {
+      color: var(--muted);
+    }
+
+    .empty-note {
+      padding: 10px 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* Classic Notepad Bottom Status Bar */
+    .status-bar {
+      height: 26px;
+      background: var(--chrome);
+      border-top: 1px solid var(--border);
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-      font-size: 12px;
+      padding: 0 12px;
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+      user-select: none;
     }
-    .kv code { color: var(--accent); font-family: Consolas, monospace; }
+
+    .status-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 12px;
+      margin-right: 12px;
+      border-right: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .status-seg:last-child {
+      border-right: none;
+      margin-right: 0;
+      padding-right: 0;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .dot.live {
+      background: var(--live);
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div class="logo">✦</div>
-    <h1>Home PC Studio</h1>
-    <span class="pill" id="mirrorBadge"><span class="dot" id="mirrorDot"></span><span id="mirrorText">รอมือถือแชร์จอ...</span></span>
-    <span class="pill" id="fpsBadge">0 FPS</span>
+  <!-- Notepad Tab Bar -->
+  <header class="tab-bar">
+    <div class="np-tab">
+      <span class="np-tab-mark"></span>
+      <span>Home PC Studio</span>
+    </div>
     <div class="spacer"></div>
-    <span class="pill" id="ztBadge">AWS Gateway: กำลังตรวจ...</span>
+    <button class="theme-btn" id="themeBtn" onclick="toggleTheme()">โหมดมืด</button>
   </header>
 
+  <!-- Notepad Menu / Action Bar -->
+  <nav class="menu-bar">
+    <button class="menu-item" onclick="refreshAll()">รีเฟรช</button>
+    <span class="menu-sep"></span>
+    <button class="menu-item" onclick="rotateScreen()">หมุน 90°</button>
+    <button class="menu-item" onclick="saveScreenshot()">แคปภาพ</button>
+    <button class="menu-item accent" onclick="toggleFullscreen()">เต็มจอ</button>
+    <span class="menu-sep"></span>
+    <button class="menu-item" id="menuCopyBtn" onclick="copyToken(this)">คัดลอก Token</button>
+  </nav>
+
+  <!-- Main Workspace -->
   <main>
-    <!-- Left: Live Phone Screen Mirror -->
-    <section class="card">
-      <div class="card-head">
-        <span>📱 หน้าจอมือถือสด (Phone → PC Mirror)</span>
-        <div class="spacer"></div>
-        <button class="btn" onclick="rotateScreen()">หมุน 90°</button>
-        <button class="btn" onclick="saveScreenshot()">แคปภาพ</button>
-        <button class="btn btn-primary" onclick="toggleFullscreen()">เต็มจอ</button>
-      </div>
-      <div class="stage" id="mirrorStage">
-        <canvas id="phoneCanvas"></canvas>
-        <div class="empty-stage" id="emptyStage">
-          <h2>พร้อมรับหน้าจอจากมือถือ Android</h2>
-          <p>เปิดแอป <b>Home PC Remote</b> บนมือถือ → แท็บ <b>แชร์จอ</b> → กด <b>เริ่มแชร์จอมือถือขึ้นคอม</b></p>
-          <p>เมื่อเริ่มแชร์แล้ว สามารถพับแอปไปเปิดเกมหรือแอปอื่นบนมือถือได้เลย ภาพจะขึ้นที่นี่ทันที</p>
-          <div class="code-box" id="quickConnBox">กำลังโหลดค่าเชื่อมต่อ...</div>
-        </div>
+    <!-- Left: Phone Mirror Canvas -->
+    <section class="stage" id="mirrorStage">
+      <canvas id="phoneCanvas"></canvas>
+      <div class="empty-stage" id="emptyStage">
+        <h2>หน้าจอมือถือสด (Phone → PC)</h2>
+        <p>เปิดแอป Home PC Remote บนมือถือ ไปที่แท็บ แชร์จอ แล้วกด เริ่มแชร์จอมือถือขึ้นคอม</p>
+        <p>เมื่อเริ่มแชร์แล้วสามารถสลับไปเปิดเกมหรือแอปอื่นบนมือถือได้ทันที ภาพจะแสดงในพื้นที่นี้</p>
+        <div class="code-box" id="quickConnBox">กำลังโหลดค่าเชื่อมต่อ...</div>
       </div>
     </section>
 
-    <!-- Right: PC Control Center -->
-    <div class="right-col">
-      <!-- Connection & Telemetry -->
-      <section class="card">
-        <div class="card-head">
-          <span>💻 สถานะคอมและการเชื่อมต่อ</span>
-          <div class="spacer"></div>
-          <button class="btn" onclick="refreshAll()">รีเฟรช</button>
+    <!-- Right: Flat Document Inspector -->
+    <aside class="inspector">
+      <section class="doc-section">
+        <h3 class="section-title">สถานะเครื่องและการเชื่อมต่อ</h3>
+        <div class="metric">
+          <div class="metric-row"><span>CPU</span><span id="cpuVal">-</span></div>
+          <div class="bar"><div id="cpuBar"></div></div>
         </div>
-        <div class="section-body">
-          <div class="metric">
-            <div class="metric-row"><span>CPU</span><span id="cpuVal">-</span></div>
-            <div class="bar"><div id="cpuBar"></div></div>
-          </div>
-          <div class="metric">
-            <div class="metric-row"><span id="ramLabel">RAM</span><span id="ramVal">-</span></div>
-            <div class="bar"><div id="ramBar"></div></div>
-          </div>
-          <div class="metric">
-            <div class="metric-row"><span id="diskLabel">Disk</span><span id="diskVal">-</span></div>
-            <div class="bar"><div id="diskBar"></div></div>
-          </div>
-          <div class="kv"><span>AWS Gateway IP</span><code id="ztIpVal">-</code></div>
-          <div class="kv"><span>Port</span><code id="portVal">8787</code></div>
+        <div class="metric">
+          <div class="metric-row"><span id="ramLabel">RAM</span><span id="ramVal">-</span></div>
+          <div class="bar"><div id="ramBar"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-row"><span id="diskLabel">Disk</span><span id="diskVal">-</span></div>
+          <div class="bar"><div id="diskBar"></div></div>
+        </div>
+
+        <div class="kv-list">
           <div class="kv">
-            <span>API Token</span>
-            <span>
+            <span class="kv-label">AWS Gateway</span>
+            <span class="kv-val"><code id="ztIpVal">-</code></span>
+          </div>
+          <div class="kv">
+            <span class="kv-label">Port</span>
+            <span class="kv-val"><code id="portVal">8787</code></span>
+          </div>
+          <div class="kv">
+            <span class="kv-label">API Token</span>
+            <span class="kv-val">
               <code id="tokenVal">••••••</code>
-              <button class="btn" style="margin-left:6px" onclick="copyToken()">คัดลอก</button>
+              <button class="btn" id="copyTokenBtn" onclick="copyToken(this)">คัดลอก</button>
             </span>
           </div>
-          <div class="kv"><span>Antigravity Bridge</span><code id="agVal">-</code></div>
+          <div class="kv">
+            <span class="kv-label">Antigravity</span>
+            <span class="kv-val"><code id="agVal">-</code></span>
+          </div>
         </div>
       </section>
 
-      <!-- App Launcher Manager -->
-      <section class="card">
-        <div class="card-head">
-          <span>🚀 จัดการแอปที่เปิดจากมือถือได้ (ไม่ต้องแก้ JSON)</span>
+      <section class="doc-section">
+        <h3 class="section-title">แอปที่เปิดจากมือถือได้</h3>
+        <div class="apps-list" id="appsList">
+          <div class="empty-note">กำลังโหลดรายการแอป...</div>
         </div>
-        <div class="section-body">
-          <div id="appsList">กำลังโหลด...</div>
-          <div class="add-form">
-            <input id="newAppName" placeholder="ชื่อแอป (เช่น BlueStacks)" />
-            <input id="newAppCmd" placeholder="Path ไฟล์ .exe" />
-            <button class="btn btn-primary" onclick="addApp()">+ เพิ่ม</button>
-          </div>
+        <div class="add-form">
+          <input id="newAppName" placeholder="ชื่อแอป (เช่น BlueStacks)" />
+          <input id="newAppCmd" placeholder="Path ไฟล์ .exe" />
+          <button class="btn btn-accent" onclick="addApp()">+ เพิ่ม</button>
         </div>
       </section>
-    </div>
+    </aside>
   </main>
+
+  <!-- Notepad Bottom Status Bar -->
+  <footer class="status-bar">
+    <span class="status-seg" id="mirrorBadge">
+      <span class="dot" id="mirrorDot"></span>
+      <span id="mirrorText">รอมือถือแชร์จอ...</span>
+    </span>
+    <span class="status-seg" id="fpsBadge">0 FPS</span>
+    <div class="spacer"></div>
+    <span class="status-seg" id="ztBadge">AWS Gateway: กำลังตรวจ...</span>
+  </footer>
 
   <script>
     let apiToken = "";
@@ -296,6 +636,26 @@
     let lastBlob = null;
     let ws = null;
 
+    function syncThemeLabel() {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const btn = document.getElementById("themeBtn");
+      if (btn) btn.textContent = isDark ? "โหมดสว่าง" : "โหมดมืด";
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const nextDark = root.getAttribute("data-theme") !== "dark";
+      if (nextDark) {
+        root.setAttribute("data-theme", "dark");
+      } else {
+        root.removeAttribute("data-theme");
+      }
+      try {
+        localStorage.setItem("homepc_theme", nextDark ? "dark" : "light");
+      } catch (_) {}
+      syncThemeLabel();
+    }
+
     function authHeaders() {
       return {
         "Authorization": "Bearer " + apiToken,
@@ -304,6 +664,7 @@
     }
 
     async function bootstrap() {
+      syncThemeLabel();
       try {
         const res = await fetch("/local/bootstrap");
         if (res.ok) {
@@ -370,7 +731,12 @@
         const data = await res.json();
         const box = document.getElementById("appsList");
         box.innerHTML = "";
-        (data.apps || []).forEach(app => {
+        const apps = data.apps || [];
+        if (apps.length === 0) {
+          box.innerHTML = '<div class="empty-note">ยังไม่มีรายการแอป เพิ่มได้จากช่องด้านล่าง</div>';
+          return;
+        }
+        apps.forEach(app => {
           const div = document.createElement("div");
           div.className = "app-item";
           div.innerHTML = `
@@ -378,8 +744,8 @@
               <div class="app-name">${escapeHtml(app.name)}</div>
               <div class="app-cmd">${escapeHtml(app.command)}</div>
             </div>
-            <button class="btn btn-primary" onclick="launchApp('${escapeAttr(app.id)}')">เปิด</button>
-            <button class="btn btn-danger" onclick="deleteApp('${escapeAttr(app.id)}')">ลบ</button>
+            <button class="btn-text" onclick="launchApp('${escapeAttr(app.id)}')">เปิด</button>
+            <button class="btn-text danger" onclick="deleteApp('${escapeAttr(app.id)}')">ลบ</button>
           `;
           box.appendChild(div);
         });
@@ -500,9 +866,32 @@
       else document.exitFullscreen();
     }
 
-    function copyToken() {
-      navigator.clipboard.writeText(apiToken);
+    async function copyToken(triggerBtn) {
+      if (!apiToken) return;
+      try {
+        await navigator.clipboard.writeText(apiToken);
+        const btn = triggerBtn || document.getElementById("copyTokenBtn");
+        if (btn) {
+          const prev = btn.dataset.origLabel || btn.textContent;
+          btn.dataset.origLabel = prev;
+          btn.textContent = "คัดลอกแล้ว";
+          clearTimeout(btn._copyTimer);
+          btn._copyTimer = setTimeout(() => {
+            btn.textContent = btn.dataset.origLabel;
+          }, 1500);
+        }
+      } catch (_) {}
     }
+
+    function handleAddKey(ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        addApp();
+      }
+    }
+
+    document.getElementById("newAppName").addEventListener("keydown", handleAddKey);
+    document.getElementById("newAppCmd").addEventListener("keydown", handleAddKey);
 
     function escapeHtml(s) {
       return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
