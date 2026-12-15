@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import platform
+import re
 import socket
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 import psutil
 
-from .config import AppEntry, load_allowed_apps
+from .config import AppEntry, get_settings, load_allowed_apps
 
 
 def detect_zerotier_ips() -> list[str]:
@@ -64,3 +66,69 @@ def launch_allowed_app(app_id: str) -> dict[str, Any]:
         stderr=subprocess.DEVNULL,
     )
     return {"launched": True, "id": match.id, "name": match.name, "pid": proc.pid}
+
+
+_SAFE_PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
+
+
+def list_projects(query: str = "") -> list[dict[str, Any]]:
+    root = get_settings().projects_root
+    if not root.exists() or not root.is_dir():
+        return []
+    q = query.strip().lower()
+    items: list[dict[str, Any]] = []
+    for entry in root.iterdir():
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        if q and q not in entry.name.lower():
+            continue
+        try:
+            mtime = int(entry.stat().st_mtime)
+        except OSError:
+            mtime = 0
+        items.append(
+            {
+                "name": entry.name,
+                "path": str(entry),
+                "has_git": (entry / ".git").exists(),
+                "updated_ts": mtime,
+            }
+        )
+    items.sort(key=lambda x: x["updated_ts"], reverse=True)
+    return items
+
+
+def create_project(name: str, init_git: bool = True) -> dict[str, Any]:
+    clean = name.strip()
+    if not _SAFE_PROJECT_RE.match(clean):
+        raise ValueError(
+            "Invalid project name. Use letters, numbers, spaces, '-', '_', or '.' (1-64 chars)."
+        )
+    root = get_settings().projects_root
+    root.mkdir(parents=True, exist_ok=True)
+    target = (root / clean).resolve()
+    if target.parent != root.resolve():
+        raise ValueError("Invalid project path.")
+    if target.exists():
+        raise FileExistsError(f"Project '{clean}' already exists.")
+    target.mkdir(parents=False, exist_ok=False)
+    (target / "README.md").write_text(f"# {clean}\n", encoding="utf-8")
+    git_ok = False
+    if init_git:
+        try:
+            res = subprocess.run(
+                ["git", "init", "-b", "main"],
+                cwd=str(target),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            git_ok = res.returncode == 0
+        except OSError:
+            git_ok = False
+    return {
+        "created": True,
+        "name": clean,
+        "path": str(target),
+        "has_git": git_ok,
+    }

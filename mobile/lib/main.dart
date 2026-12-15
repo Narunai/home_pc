@@ -74,7 +74,25 @@ class _HomeShellState extends State<HomeShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Home PC Remote'),
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0D253F), Color(0xFF14B8A6)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.auto_awesome, size: 18, color: Colors.white),
+            ),
+            const SizedBox(width: 10),
+            const Text('Home PC Remote'),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'ZeroTier Settings',

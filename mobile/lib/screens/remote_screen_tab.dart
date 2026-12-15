@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/connection_config.dart';
@@ -132,62 +133,98 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
 
   Future<void> _showKeyboardDialog() async {
     final controller = TextEditingController();
+    final speech = stt.SpeechToText();
+    bool listening = false;
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Send Text / Keys'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Type text to send to PC...',
-                border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Send Text / Voice / Keys'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: listening ? 'กำลังฟัง...' : 'พิมพ์หรือกดไมค์...',
+                        border: const OutlineInputBorder(),
+                      ),
+                      onSubmitted: (val) {
+                        if (val.isNotEmpty) {
+                          _sendInput({'type': 'text', 'text': val});
+                          _sendInput({'type': 'key', 'key': 'enter'});
+                        }
+                        Navigator.of(ctx).pop();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: 'พูดแทนการพิมพ์',
+                    style: listening
+                        ? IconButton.styleFrom(backgroundColor: Colors.redAccent)
+                        : null,
+                    icon: Icon(listening ? Icons.stop : Icons.mic),
+                    onPressed: () async {
+                      if (listening) {
+                        await speech.stop();
+                        setDialogState(() => listening = false);
+                        return;
+                      }
+                      final ok = await speech.initialize();
+                      if (!ok) return;
+                      setDialogState(() => listening = true);
+                      await speech.listen(
+                        listenOptions: stt.SpeechListenOptions(localeId: 'th_TH'),
+                        onResult: (res) {
+                          setDialogState(() => controller.text = res.recognizedWords);
+                        },
+                      );
+                    },
+                  ),
+                ],
               ),
-              onSubmitted: (val) {
-                if (val.isNotEmpty) {
-                  _sendInput({'type': 'text', 'text': val});
-                  _sendInput({'type': 'key', 'key': 'enter'});
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    label: const Text('ESC / Back'),
+                    onPressed: () => _sendInput({'type': 'key', 'key': 'escape'}),
+                  ),
+                  ActionChip(
+                    label: const Text('Backspace'),
+                    onPressed: () => _sendInput({'type': 'key', 'key': 'backspace'}),
+                  ),
+                  ActionChip(
+                    label: const Text('Enter'),
+                    onPressed: () => _sendInput({'type': 'key', 'key': 'enter'}),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+            FilledButton(
+              onPressed: () {
+                if (controller.text.isNotEmpty) {
+                  _sendInput({'type': 'text', 'text': controller.text});
                 }
                 Navigator.of(ctx).pop();
               },
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                ActionChip(
-                  label: const Text('ESC / Back'),
-                  onPressed: () => _sendInput({'type': 'key', 'key': 'escape'}),
-                ),
-                ActionChip(
-                  label: const Text('Backspace'),
-                  onPressed: () => _sendInput({'type': 'key', 'key': 'backspace'}),
-                ),
-                ActionChip(
-                  label: const Text('Enter'),
-                  onPressed: () => _sendInput({'type': 'key', 'key': 'enter'}),
-                ),
-              ],
+              child: const Text('Send'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-          FilledButton(
-            onPressed: () {
-              if (controller.text.isNotEmpty) {
-                _sendInput({'type': 'text', 'text': controller.text});
-              }
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Send'),
-          ),
-        ],
       ),
     );
+    await speech.stop();
     controller.dispose();
   }
 

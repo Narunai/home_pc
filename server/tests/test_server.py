@@ -60,3 +60,27 @@ def test_input_controller_tap_and_drag_sequence() -> None:
     assert r1["ok"] and r1["action"] == "down"
     assert r2["ok"] and r2["action"] == "move"
     assert r3["ok"] and r3["action"] == "up"
+
+
+def test_projects_list_and_create(tmp_path) -> None:
+    os.environ["PROJECTS_ROOT"] = str(tmp_path)
+    (tmp_path / "AlphaApp").mkdir()
+    (tmp_path / "BetaGame").mkdir()
+
+    res = client.get("/api/projects", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    names = [p["name"] for p in res.json()["projects"]]
+    assert "AlphaApp" in names and "BetaGame" in names
+
+    filtered = client.get("/api/projects?q=beta", headers=AUTH_HEADERS)
+    assert filtered.status_code == 200
+    assert [p["name"] for p in filtered.json()["projects"]] == ["BetaGame"]
+
+    created = client.post(
+        "/api/projects",
+        headers=AUTH_HEADERS,
+        json={"name": "NewMobileProj", "init_git": False},
+    )
+    assert created.status_code == 200
+    assert created.json()["project"]["name"] == "NewMobileProj"
+    assert (tmp_path / "NewMobileProj" / "README.md").exists()

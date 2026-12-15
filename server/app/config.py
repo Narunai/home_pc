@@ -30,6 +30,7 @@ class Settings:
     antigravity_ls_address: str
     antigravity_csrf_token: str
     antigravity_project_id: str
+    projects_root: Path
     config_path: Path
 
 
@@ -37,6 +38,9 @@ def get_settings() -> Settings:
     local_cfg = SERVER_ROOT / "config.local.json"
     default_cfg = SERVER_ROOT / "config.json"
     cfg_path = local_cfg if local_cfg.exists() else default_cfg
+    default_projects_root = SERVER_ROOT.parent.parent
+    raw_projects_root = os.getenv("PROJECTS_ROOT", "").strip()
+    projects_root = Path(raw_projects_root) if raw_projects_root else default_projects_root
     return Settings(
         api_token=os.getenv("API_TOKEN", "change-me-to-a-strong-token"),
         host=os.getenv("HOST", "0.0.0.0"),
@@ -45,6 +49,7 @@ def get_settings() -> Settings:
         antigravity_ls_address=os.getenv("ANTIGRAVITY_LS_ADDRESS", "").strip(),
         antigravity_csrf_token=os.getenv("ANTIGRAVITY_CSRF_TOKEN", "").strip(),
         antigravity_project_id=os.getenv("ANTIGRAVITY_PROJECT_ID", "").strip(),
+        projects_root=projects_root,
         config_path=cfg_path,
     )
 
