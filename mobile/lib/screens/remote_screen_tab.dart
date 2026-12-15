@@ -54,6 +54,8 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   bool _rendererReady = false;
   RTCPeerConnection? _peerConnection;
   RTCDataChannel? _inputChannel;
+  MediaStream? _remoteStream;
+  bool _ownedRemoteStream = false;
   bool _useWebRTC = true;
   bool _webrtcVideoReady = false;
 
@@ -194,15 +196,28 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       });
       _peerConnection = pc;
 
-      pc.onTrack = (RTCTrackEvent event) {
-        if (event.track.kind == 'video' && event.streams.isNotEmpty && mounted) {
-          setState(() {
-            _webrtcRenderer.srcObject = event.streams.first;
-            _webrtcVideoReady = true;
-            _connected = true;
-            _statusText = hasTurn ? 'WebRTC H.264 (TURN)' : 'WebRTC H.264 (UDP)';
-          });
+      pc.onTrack = (RTCTrackEvent event) async {
+        if (event.track.kind != 'video' || !mounted) return;
+        MediaStream stream;
+        if (event.streams.isNotEmpty) {
+          stream = event.streams.first;
+          _ownedRemoteStream = false;
+        } else {
+          stream = await createLocalMediaStream('remote_pc_video');
+          await stream.addTrack(event.track);
+          _ownedRemoteStream = true;
         }
+        _remoteStream = stream;
+        if (!mounted) {
+          if (_ownedRemoteStream) await stream.dispose();
+          return;
+        }
+        setState(() {
+          _webrtcRenderer.srcObject = stream;
+          _webrtcVideoReady = true;
+          _connected = true;
+          _statusText = hasTurn ? 'WebRTC H.264 (TURN)' : 'WebRTC H.264 (UDP)';
+        });
       };
 
       pc.onConnectionState = (RTCPeerConnectionState state) {
@@ -375,6 +390,16 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
 
     if (_rendererReady) {
       _webrtcRenderer.srcObject = null;
+    }
+
+    final rs = _remoteStream;
+    final disposeRs = _ownedRemoteStream;
+    _remoteStream = null;
+    _ownedRemoteStream = false;
+    if (disposeRs && rs != null) {
+      try {
+        await rs.dispose();
+      } catch (_) {}
     }
 
     _pointers.clear();
