@@ -53,6 +53,17 @@ def map_normalized_point(nx: float, ny: float, rect: MonitorRect) -> tuple[int, 
 
 if IS_WINDOWS:
     _user32 = ctypes.windll.user32
+    _ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+    class _MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", ctypes.c_long),
+            ("dy", ctypes.c_long),
+            ("mouseData", ctypes.c_ulong),
+            ("dwFlags", ctypes.c_ulong),
+            ("time", ctypes.c_ulong),
+            ("dwExtraInfo", _ULONG_PTR),
+        ]
 
     class _KEYBDINPUT(ctypes.Structure):
         _fields_ = [
@@ -60,11 +71,22 @@ if IS_WINDOWS:
             ("wScan", ctypes.c_ushort),
             ("dwFlags", ctypes.c_ulong),
             ("time", ctypes.c_ulong),
-            ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
+            ("dwExtraInfo", _ULONG_PTR),
+        ]
+
+    class _HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [
+            ("uMsg", ctypes.c_ulong),
+            ("wParamL", ctypes.c_ushort),
+            ("wParamH", ctypes.c_ushort),
         ]
 
     class _INPUT_UNION(ctypes.Union):
-        _fields_ = [("ki", _KEYBDINPUT)]
+        _fields_ = [
+            ("mi", _MOUSEINPUT),
+            ("ki", _KEYBDINPUT),
+            ("hi", _HARDWAREINPUT),
+        ]
 
     class _INPUT(ctypes.Structure):
         _fields_ = [("type", ctypes.c_ulong), ("union", _INPUT_UNION)]
@@ -88,18 +110,17 @@ class InputController:
     def _send_vk(self, vk_code: int) -> None:
         if self.dry_run:
             return
-        extra = ctypes.c_ulong(0)
         down = _INPUT(
             type=INPUT_KEYBOARD,
             union=_INPUT_UNION(
-                ki=_KEYBDINPUT(wVk=vk_code, wScan=0, dwFlags=0, time=0, dwExtraInfo=ctypes.pointer(extra))
+                ki=_KEYBDINPUT(wVk=vk_code, wScan=0, dwFlags=0, time=0, dwExtraInfo=0)
             ),
         )
         up = _INPUT(
             type=INPUT_KEYBOARD,
             union=_INPUT_UNION(
                 ki=_KEYBDINPUT(
-                    wVk=vk_code, wScan=0, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=ctypes.pointer(extra)
+                    wVk=vk_code, wScan=0, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=0
                 )
             ),
         )
@@ -109,30 +130,37 @@ class InputController:
     def _send_unicode_char(self, ch: str) -> None:
         if self.dry_run:
             return
-        code = ord(ch)
-        extra = ctypes.c_ulong(0)
-        down = _INPUT(
-            type=INPUT_KEYBOARD,
-            union=_INPUT_UNION(
-                ki=_KEYBDINPUT(
-                    wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=ctypes.pointer(extra)
+        # Encode as UTF-16LE code units so Thai, emoji, and ASCII all work cleanly on Windows
+        utf16 = ch.encode("utf-16-le")
+        units = [int.from_bytes(utf16[i : i + 2], "little") for i in range(0, len(utf16), 2)]
+        events: list[_INPUT] = []
+        for code in units:
+            events.append(
+                _INPUT(
+                    type=INPUT_KEYBOARD,
+                    union=_INPUT_UNION(
+                        ki=_KEYBDINPUT(
+                            wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=0
+                        )
+                    ),
                 )
-            ),
-        )
-        up = _INPUT(
-            type=INPUT_KEYBOARD,
-            union=_INPUT_UNION(
-                ki=_KEYBDINPUT(
-                    wVk=0,
-                    wScan=code,
-                    dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
-                    time=0,
-                    dwExtraInfo=ctypes.pointer(extra),
+            )
+            events.append(
+                _INPUT(
+                    type=INPUT_KEYBOARD,
+                    union=_INPUT_UNION(
+                        ki=_KEYBDINPUT(
+                            wVk=0,
+                            wScan=code,
+                            dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                            time=0,
+                            dwExtraInfo=0,
+                        )
+                    ),
                 )
-            ),
-        )
-        arr = (_INPUT * 2)(down, up)
-        _user32.SendInput(2, ctypes.byref(arr), ctypes.sizeof(_INPUT))
+            )
+        arr = (_INPUT * len(events))(*events)
+        _user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(_INPUT))
 
     def handle_event(self, payload: dict[str, Any], rect: MonitorRect) -> dict[str, Any]:
         action = str(payload.get("type", "")).lower()

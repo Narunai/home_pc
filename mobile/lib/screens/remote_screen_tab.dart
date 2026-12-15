@@ -57,10 +57,11 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   bool _fullscreen = false;
   bool _landscape = false;
   bool _panMode = false;
+  bool _rightClickMode = false;
 
   ViewportTransformState _viewport = const ViewportTransformState();
 
-  // Multi-touch gesture tracking (Tap & Drag + 2-finger Right-Click + Pinch-Zoom/Pan)
+  // Multi-touch gesture tracking (Tap & Drag + Right-Click Toggle + 2-finger Right-Click + Pinch-Zoom)
   final Map<int, _ActivePointer> _pointers = {};
   int? _primaryPointerId;
   bool _leftButtonDown = false;
@@ -103,16 +104,21 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     }
   }
 
-  void _toggleLandscape() {
+  Future<void> _toggleLandscape() async {
     final next = !_landscape;
-    setState(() => _landscape = next);
+    setState(() {
+      _landscape = next;
+      _viewport = const ViewportTransformState();
+    });
     if (next) {
-      SystemChrome.setPreferredOrientations([
+      await SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
     } else {
-      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
     }
   }
 
@@ -126,6 +132,9 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
         currFocal: center,
         viewportSize: _lastViewportSize,
       );
+      if (_viewport.scale <= 1.01) {
+        _viewport = const ViewportTransformState();
+      }
     });
   }
 
@@ -249,7 +258,11 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   void _flushPendingDown(Size viewportSize) {
     _pendingDownTimer?.cancel();
     _pendingDownTimer = null;
-    if (_pendingDownPos != null && !_leftButtonDown && !_twoFingerActive && !_panMode) {
+    if (_pendingDownPos != null &&
+        !_leftButtonDown &&
+        !_twoFingerActive &&
+        !_panMode &&
+        !_rightClickMode) {
       _sendPointerAtViewportPos('down', _pendingDownPos!, viewportSize);
       _leftButtonDown = true;
       _pendingDownPos = null;
@@ -269,16 +282,14 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       _primaryPointerId = event.pointer;
       _twoFingerActive = false;
       _twoFingerWasPinchOrPan = false;
-      if (!_panMode) {
+      if (!_panMode && !_rightClickMode) {
         _pendingDownPos = event.localPosition;
         _pendingDownTimer?.cancel();
-        // Short 45ms grace window to cleanly detect 2-finger tap / pinch before left-clicking
         _pendingDownTimer = Timer(const Duration(milliseconds: 45), () {
           if (mounted) _flushPendingDown(viewportSize);
         });
       }
     } else if (_pointers.length == 2) {
-      // Cancel pending or accidental brief left-down when second finger lands
       _pendingDownTimer?.cancel();
       _pendingDownTimer = null;
       _pendingDownPos = null;
@@ -301,7 +312,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       _prevPinchDistance = (p0 - p1).distance;
       _prevPinchFocal = mid;
     } else {
-      // 3+ fingers cancels right-click detection
       _twoFingerWasPinchOrPan = true;
     }
   }
@@ -324,7 +334,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       final focalDelta = (currFocal - _prevPinchFocal).distance;
       _twoFingerAccumulatedMove += distDelta + focalDelta;
 
-      if (_twoFingerAccumulatedMove > 14.0) {
+      if (_twoFingerAccumulatedMove > 6.0) {
         _twoFingerWasPinchOrPan = true;
         final scaleFactor =
             (_prevPinchDistance > 10.0 && currDist > 10.0) ? (currDist / _prevPinchDistance) : 1.0;
@@ -358,6 +368,8 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
         return;
       }
 
+      if (_rightClickMode) return;
+
       if (!_leftButtonDown && (event.localPosition - ptr.downPos).distance > 6.0) {
         _flushPendingDown(viewportSize);
       }
@@ -380,7 +392,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             !_twoFingerWasPinchOrPan &&
             elapsedMs <= 450 &&
             _twoFingerAccumulatedMove <= 24.0) {
-          // 2-finger tap => Right-click at exact zoomed midpoint!
           _sendPointerAtViewportPos('right_click', _twoFingerStartMidpoint, viewportSize);
           HapticFeedback.lightImpact();
           _showTapFeedback(_twoFingerStartMidpoint, isRightClick: true);
@@ -396,12 +407,15 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       _pendingDownTimer?.cancel();
       _pendingDownTimer = null;
 
-      if (!_panMode && !cancelled) {
+      if (!cancelled && _rightClickMode && !_panMode) {
+        _sendPointerAtViewportPos('right_click', event.localPosition, viewportSize);
+        HapticFeedback.lightImpact();
+        _showTapFeedback(event.localPosition, isRightClick: true);
+      } else if (!_panMode && !cancelled) {
         if (_leftButtonDown) {
           _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
           _leftButtonDown = false;
         } else if (_pendingDownPos != null) {
-          // Quick single tap completed within 45ms
           _sendPointerAtViewportPos('down', event.localPosition, viewportSize);
           _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
           _showTapFeedback(event.localPosition, isRightClick: false);
@@ -424,7 +438,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Send Text / Voice / Keys'),
+          title: const Text('พิมพ์ / พูดส่งข้อความเข้าคอม'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -494,7 +508,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('ปิด')),
             FilledButton(
               onPressed: () {
                 if (controller.text.isNotEmpty) {
@@ -502,7 +516,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                 }
                 Navigator.of(ctx).pop();
               },
-              child: const Text('Send'),
+              child: const Text('ส่งข้อความ'),
             ),
           ],
         ),
@@ -522,12 +536,13 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Stream Quality & Controls', style: Theme.of(ctx).textTheme.titleMedium),
+              Text('ตั้งค่าภาพและการควบคุม', style: Theme.of(ctx).textTheme.titleMedium),
               const SizedBox(height: 8),
               const Text(
-                '• แตะ / ลาก 1 นิ้ว = คลิกและลาก (เกม Emulator)\n'
-                '• ถ่าง 2 นิ้ว = ซูมและเลื่อนจอ (สูงสุด 5x)\n'
-                '• แตะ 2 นิ้วพร้อมกัน = คลิกขวา',
+                '• แตะ / ลาก 1 นิ้ว = คลิกซ้ายและลาก (เกม Emulator)\n'
+                '• ปุ่ม "คลิกขวา" = เปิดโหมดแตะ 1 นิ้วเพื่อคลิกขวา (หรือแตะ 2 นิ้ว)\n'
+                '• ปุ่ม "ซูม +/-" หรือถ่าง 2 นิ้ว = ซูมได้สูงสุด 5x\n'
+                '• ปุ่ม "แนวนอน" = หมุนจอเป็นแนวนอนเต็มตา',
                 style: TextStyle(fontSize: 12, color: Colors.white70),
               ),
               const SizedBox(height: 12),
@@ -574,6 +589,102 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     );
   }
 
+  Widget _buildControlChips({bool compact = false}) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 4),
+      child: Row(
+        children: [
+          FilterChip(
+            visualDensity: VisualDensity.compact,
+            selected: _rightClickMode,
+            selectedColor: Colors.amber.shade700,
+            avatar: Icon(
+              Icons.mouse,
+              size: 16,
+              color: _rightClickMode ? Colors.black : Colors.amberAccent,
+            ),
+            label: Text(
+              _rightClickMode ? 'คลิกขวา: เปิด' : 'คลิกขวา',
+              style: TextStyle(
+                fontSize: 12,
+                color: _rightClickMode ? Colors.black : null,
+                fontWeight: _rightClickMode ? FontWeight.bold : null,
+              ),
+            ),
+            onSelected: _connected
+                ? (v) => setState(() {
+                      _rightClickMode = v;
+                      if (v) _panMode = false;
+                    })
+                : null,
+          ),
+          const SizedBox(width: 6),
+          FilterChip(
+            visualDensity: VisualDensity.compact,
+            selected: _panMode,
+            selectedColor: Colors.teal.shade700,
+            avatar: const Icon(Icons.pan_tool, size: 15),
+            label: Text(
+              _panMode ? 'เลื่อนจอ: เปิด' : 'เลื่อนจอ',
+              style: const TextStyle(fontSize: 12),
+            ),
+            onSelected: _connected
+                ? (v) => setState(() {
+                      _panMode = v;
+                      if (v) _rightClickMode = false;
+                    })
+                : null,
+          ),
+          const SizedBox(width: 6),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.zoom_out, size: 16),
+            label: const Text('-', style: TextStyle(fontSize: 12)),
+            onPressed: _connected ? () => _zoomBy(1 / 1.35) : null,
+          ),
+          const SizedBox(width: 4),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            label: Text(
+              '${_viewport.scale.toStringAsFixed(1)}x',
+              style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+            ),
+            onPressed: _connected ? _resetZoom : null,
+          ),
+          const SizedBox(width: 4),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.zoom_in, size: 16),
+            label: const Text('+', style: TextStyle(fontSize: 12)),
+            onPressed: _connected ? () => _zoomBy(1.35) : null,
+          ),
+          const SizedBox(width: 6),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.keyboard, size: 16),
+            label: const Text('พิมพ์/พูด', style: TextStyle(fontSize: 12)),
+            onPressed: _connected ? _showKeyboardDialog : null,
+          ),
+          const SizedBox(width: 6),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.arrow_back, size: 16),
+            label: const Text('Back', style: TextStyle(fontSize: 12)),
+            onPressed: _connected ? () => _sendInput({'type': 'key', 'key': 'escape'}) : null,
+          ),
+          const SizedBox(width: 6),
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            avatar: const Icon(Icons.tune, size: 16),
+            label: const Text('ภาพ', style: TextStyle(fontSize: 12)),
+            onPressed: _showQualitySheet,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildViewport() {
     if (_latestFrame == null) {
       return Column(
@@ -587,7 +698,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'ถ่าง 2 นิ้วเพื่อซูม • แตะ 2 นิ้วเพื่อคลิกขวา',
+            'กดปุ่ม "แนวนอน" เพื่อขยายเต็มจอ • กด "คลิกขวา" เพื่อสลับคลิกขวา',
             style: TextStyle(color: Colors.tealAccent, fontSize: 12),
           ),
           const SizedBox(height: 6),
@@ -679,33 +790,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                     ),
                   ),
                 ),
-              if (_viewport.scale > 1.05)
-                Positioned(
-                  bottom: 12,
-                  left: 12,
-                  child: Material(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(20),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: _resetZoom,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${_viewport.scale.toStringAsFixed(1)}x',
-                              style: const TextStyle(color: Colors.tealAccent, fontSize: 12),
-                            ),
-                            const SizedBox(width: 6),
-                            const Icon(Icons.restart_alt, size: 16, color: Colors.white70),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         );
@@ -722,76 +806,58 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             if (!_fullscreen)
               Material(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _connected ? Icons.circle : Icons.circle_outlined,
-                        size: 10,
-                        color: _connected ? Colors.greenAccent : Colors.grey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 8, 2),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _connected ? Icons.circle : Icons.circle_outlined,
+                            size: 10,
+                            color: _connected ? Colors.greenAccent : Colors.grey,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _rightClickMode
+                                  ? 'โหมดคลิกขวา (แตะเพื่อคลิกขวา)'
+                                  : (_panMode ? 'โหมดเลื่อนจอ (Pan)' : _statusText),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            onPressed: _toggleLandscape,
+                            icon: const Icon(Icons.screen_rotation, size: 16),
+                            label: Text(_landscape ? 'แนวตั้ง' : 'แนวนอน', style: const TextStyle(fontSize: 12)),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'เต็มจอ',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.fullscreen, size: 22),
+                            onPressed: _connected ? () => _setFullscreen(true) : null,
+                          ),
+                          FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            onPressed: _connected ? _disconnect : _connect,
+                            child: Text(_connected ? 'Stop' : 'Connect', style: const TextStyle(fontSize: 12)),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _panMode ? 'โหมดเลื่อนจอ (Pan)' : _statusText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: _panMode ? 'สลับเป็นโหมดแตะ/ลากเกม' : 'สลับเป็นโหมดเลื่อนจอ (Pan)',
-                        icon: Icon(
-                          _panMode ? Icons.pan_tool : Icons.touch_app,
-                          size: 20,
-                          color: _panMode ? Colors.amberAccent : null,
-                        ),
-                        onPressed: _connected ? () => setState(() => _panMode = !_panMode) : null,
-                      ),
-                      IconButton(
-                        tooltip: 'ซูมเข้า (+)',
-                        icon: const Icon(Icons.zoom_in, size: 20),
-                        onPressed: _connected ? () => _zoomBy(1.4) : null,
-                      ),
-                      IconButton(
-                        tooltip: 'Back (ESC)',
-                        icon: const Icon(Icons.arrow_back, size: 20),
-                        onPressed: _connected
-                            ? () => _sendInput({'type': 'key', 'key': 'escape'})
-                            : null,
-                      ),
-                      IconButton(
-                        tooltip: 'Keyboard / Voice',
-                        icon: const Icon(Icons.keyboard, size: 20),
-                        onPressed: _connected ? _showKeyboardDialog : null,
-                      ),
-                      IconButton(
-                        tooltip: 'หมุนแนวนอน/แนวตั้ง',
-                        icon: Icon(
-                          Icons.screen_rotation,
-                          size: 20,
-                          color: _landscape ? Colors.tealAccent : null,
-                        ),
-                        onPressed: _toggleLandscape,
-                      ),
-                      IconButton(
-                        tooltip: 'Quality & FPS',
-                        icon: const Icon(Icons.tune, size: 20),
-                        onPressed: _showQualitySheet,
-                      ),
-                      IconButton(
-                        tooltip: 'Fullscreen',
-                        icon: const Icon(Icons.fullscreen, size: 20),
-                        onPressed: _connected ? () => _setFullscreen(true) : null,
-                      ),
-                      IconButton.filledTonal(
-                        tooltip: _connected ? 'Disconnect' : 'Connect',
-                        onPressed: _connected ? _disconnect : _connect,
-                        icon: Icon(_connected ? Icons.stop : Icons.play_arrow, size: 20),
-                      ),
-                    ],
-                  ),
+                    ),
+                    _buildControlChips(),
+                  ],
                 ),
               ),
             Expanded(
@@ -805,52 +871,29 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
         ),
         if (_fullscreen)
           Positioned(
-            top: 8,
-            right: 8,
+            top: 6,
+            left: 6,
+            right: 6,
             child: Opacity(
-              opacity: 0.78,
-              child: Row(
-                children: [
-                  IconButton.filledTonal(
-                    tooltip: _panMode ? 'แตะ/ลาก' : 'เลื่อนจอ (Pan)',
-                    icon: Icon(
-                      _panMode ? Icons.pan_tool : Icons.touch_app,
-                      size: 18,
-                      color: _panMode ? Colors.amberAccent : null,
+              opacity: 0.85,
+              child: Material(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(12),
+                child: Row(
+                  children: [
+                    Expanded(child: _buildControlChips(compact: true)),
+                    IconButton(
+                      tooltip: _landscape ? 'แนวตั้ง' : 'แนวนอน',
+                      icon: const Icon(Icons.screen_rotation, size: 18, color: Colors.white),
+                      onPressed: _toggleLandscape,
                     ),
-                    onPressed: () => setState(() => _panMode = !_panMode),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'ซูมเข้า',
-                    icon: const Icon(Icons.zoom_in, size: 18),
-                    onPressed: () => _zoomBy(1.4),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'Keyboard / Voice',
-                    icon: const Icon(Icons.keyboard, size: 18),
-                    onPressed: _showKeyboardDialog,
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'Back (ESC)',
-                    icon: const Icon(Icons.arrow_back, size: 18),
-                    onPressed: () => _sendInput({'type': 'key', 'key': 'escape'}),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'หมุนจอ',
-                    icon: const Icon(Icons.screen_rotation, size: 18),
-                    onPressed: _toggleLandscape,
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'ออกเต็มจอ',
-                    icon: const Icon(Icons.fullscreen_exit, size: 18),
-                    onPressed: () => _setFullscreen(false),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'ออกเต็มจอ',
+                      icon: const Icon(Icons.fullscreen_exit, size: 20, color: Colors.tealAccent),
+                      onPressed: () => _setFullscreen(false),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

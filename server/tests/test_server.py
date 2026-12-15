@@ -130,3 +130,13 @@ def test_transcript_parser_extracts_user_assistant_and_tools(tmp_path) -> None:
     assert msgs[0]["role"] == "user" and msgs[0]["text"] == "สวัสดี"
     assert msgs[1]["role"] == "tool" and "read_file" in msgs[1]["text"]
     assert msgs[2]["role"] == "assistant" and "สวัสดีครับ" in msgs[2]["text"]
+
+
+def test_windows_sendinput_struct_size() -> None:
+    import ctypes
+    import sys
+    from app import input_controller
+
+    if sys.platform == "win32":
+        expected = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
+        assert ctypes.sizeof(input_controller._INPUT) == expected
