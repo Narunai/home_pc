@@ -56,6 +56,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   double _scale = 1.0;
   bool _fullscreen = false;
   bool _landscape = false;
+  bool _sideMenuCollapsed = false;
   bool _panMode = false;
   bool _rightClickMode = false;
 
@@ -67,7 +68,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   bool _leftButtonDown = false;
   Timer? _pendingDownTimer;
   Offset? _pendingDownPos;
-  Size _lastViewportSize = Size.zero;
 
   bool _twoFingerActive = false;
   bool _twoFingerWasPinchOrPan = false;
@@ -94,55 +94,27 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     super.dispose();
   }
 
-  void _setFullscreen(bool enabled) {
-    setState(() => _fullscreen = enabled);
-    widget.onFullscreenChanged?.call(enabled);
-    if (enabled) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    } else {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
-  }
-
   Future<void> _toggleLandscape() async {
     final next = !_landscape;
     setState(() {
       _landscape = next;
+      _fullscreen = next;
+      _sideMenuCollapsed = false;
       _viewport = const ViewportTransformState();
     });
+    widget.onFullscreenChanged?.call(next);
     if (next) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
     } else {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
       ]);
     }
-  }
-
-  void _zoomBy(double factor) {
-    if (_lastViewportSize.isEmpty) return;
-    final center = Offset(_lastViewportSize.width / 2, _lastViewportSize.height / 2);
-    setState(() {
-      _viewport = _viewport.applyPinchPan(
-        scaleFactor: factor,
-        prevFocal: center,
-        currFocal: center,
-        viewportSize: _lastViewportSize,
-      );
-      if (_viewport.scale <= 1.01) {
-        _viewport = const ViewportTransformState();
-      }
-    });
-  }
-
-  void _resetZoom() {
-    setState(() {
-      _viewport = const ViewportTransformState();
-      _panMode = false;
-    });
   }
 
   void _showTapFeedback(Offset pos, {required bool isRightClick}) {
@@ -270,7 +242,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   }
 
   void _onPointerDown(PointerDownEvent event, Size viewportSize) {
-    _lastViewportSize = viewportSize;
     final now = DateTime.now();
     _pointers[event.pointer] = _ActivePointer(
       downPos: event.localPosition,
@@ -317,7 +288,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   }
 
   void _onPointerMove(PointerMoveEvent event, Size viewportSize) {
-    _lastViewportSize = viewportSize;
     final ptr = _pointers[event.pointer];
     if (ptr == null) return;
     final prevPos = ptr.lastPos;
@@ -686,29 +656,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
           const SizedBox(width: 6),
           ActionChip(
             visualDensity: VisualDensity.compact,
-            avatar: const Icon(Icons.zoom_out, size: 16),
-            label: const Text('-', style: TextStyle(fontSize: 12)),
-            onPressed: _connected ? () => _zoomBy(1 / 1.35) : null,
-          ),
-          const SizedBox(width: 4),
-          ActionChip(
-            visualDensity: VisualDensity.compact,
-            label: Text(
-              '${_viewport.scale.toStringAsFixed(1)}x',
-              style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
-            ),
-            onPressed: _connected ? _resetZoom : null,
-          ),
-          const SizedBox(width: 4),
-          ActionChip(
-            visualDensity: VisualDensity.compact,
-            avatar: const Icon(Icons.zoom_in, size: 16),
-            label: const Text('+', style: TextStyle(fontSize: 12)),
-            onPressed: _connected ? () => _zoomBy(1.35) : null,
-          ),
-          const SizedBox(width: 6),
-          ActionChip(
-            visualDensity: VisualDensity.compact,
             avatar: const Icon(Icons.keyboard, size: 16),
             label: const Text('พิมพ์/พูด', style: TextStyle(fontSize: 12)),
             onPressed: _connected ? _showKeyboardDialog : null,
@@ -728,6 +675,137 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             onPressed: _showQualitySheet,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _railBtn({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+    Color? activeBg,
+    Color? iconColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: activeBg ?? Colors.white10,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onPressed,
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Icon(
+                icon,
+                size: 18,
+                color: onPressed == null ? Colors.white24 : (iconColor ?? Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLandscapeSideRail() {
+    if (_sideMenuCollapsed) {
+      return Positioned(
+        top: 12,
+        right: 6,
+        child: Opacity(
+          opacity: 0.7,
+          child: _railBtn(
+            icon: Icons.chevron_left,
+            tooltip: 'เปิดแถบเมนู',
+            activeBg: Colors.black87,
+            iconColor: Colors.tealAccent,
+            onPressed: () => setState(() => _sideMenuCollapsed = false),
+          ),
+        ),
+      );
+    }
+
+    return Positioned(
+      top: 8,
+      bottom: 8,
+      right: 6,
+      child: Center(
+        child: Container(
+          width: 44,
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 5),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _railBtn(
+                  icon: Icons.chevron_right,
+                  tooltip: 'ซ่อนแถบเมนู',
+                  iconColor: Colors.white60,
+                  onPressed: () => setState(() => _sideMenuCollapsed = true),
+                ),
+                _railBtn(
+                  icon: Icons.mouse,
+                  tooltip: _rightClickMode ? 'ปิดโหมดคลิกขวา' : 'เปิดโหมดคลิกขวา',
+                  activeBg: _rightClickMode ? Colors.amber.shade700 : null,
+                  iconColor: _rightClickMode ? Colors.black : Colors.amberAccent,
+                  onPressed: _connected
+                      ? () => setState(() {
+                            _rightClickMode = !_rightClickMode;
+                            if (_rightClickMode) _panMode = false;
+                          })
+                      : null,
+                ),
+                _railBtn(
+                  icon: Icons.pan_tool,
+                  tooltip: _panMode ? 'ปิดโหมดเลื่อนจอ' : 'เปิดโหมดเลื่อนจอ',
+                  activeBg: _panMode ? Colors.teal.shade700 : null,
+                  onPressed: _connected
+                      ? () => setState(() {
+                            _panMode = !_panMode;
+                            if (_panMode) _rightClickMode = false;
+                          })
+                      : null,
+                ),
+                _railBtn(
+                  icon: Icons.keyboard,
+                  tooltip: 'พิมพ์ / พูด',
+                  onPressed: _connected ? _showKeyboardDialog : null,
+                ),
+                _railBtn(
+                  icon: Icons.arrow_back,
+                  tooltip: 'Back (ESC)',
+                  onPressed: _connected ? () => _sendInput({'type': 'key', 'key': 'escape'}) : null,
+                ),
+                _railBtn(
+                  icon: Icons.tune,
+                  tooltip: 'ตั้งค่าภาพ',
+                  onPressed: _showQualitySheet,
+                ),
+                _railBtn(
+                  icon: _connected ? Icons.stop : Icons.play_arrow,
+                  tooltip: _connected ? 'หยุดเชื่อมต่อ' : 'เชื่อมต่อ',
+                  iconColor: _connected ? Colors.redAccent : Colors.greenAccent,
+                  onPressed: _connected ? _disconnect : _connect,
+                ),
+                _railBtn(
+                  icon: Icons.screen_rotation,
+                  tooltip: 'กลับแนวตั้ง',
+                  iconColor: Colors.tealAccent,
+                  onPressed: _toggleLandscape,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -766,7 +844,6 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
-        _lastViewportSize = viewportSize;
         final fitted = ViewportTransformState.computeFittedRect(viewportSize, _aspectRatio);
 
         final matrix = Matrix4.identity()
@@ -846,11 +923,13 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
 
   @override
   Widget build(BuildContext context) {
+    final immersive = _fullscreen || _landscape;
+
     return Stack(
       children: [
         Column(
           children: [
-            if (!_fullscreen)
+            if (!immersive)
               Material(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: Column(
@@ -883,15 +962,9 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                             ),
                             onPressed: _toggleLandscape,
                             icon: const Icon(Icons.screen_rotation, size: 16),
-                            label: Text(_landscape ? 'แนวตั้ง' : 'แนวนอน', style: const TextStyle(fontSize: 12)),
+                            label: const Text('แนวนอนเต็มจอ', style: TextStyle(fontSize: 12)),
                           ),
                           const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: 'เต็มจอ',
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.fullscreen, size: 22),
-                            onPressed: _connected ? () => _setFullscreen(true) : null,
-                          ),
                           FilledButton.tonal(
                             style: FilledButton.styleFrom(
                               visualDensity: VisualDensity.compact,
@@ -916,34 +989,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             ),
           ],
         ),
-        if (_fullscreen)
-          Positioned(
-            top: 6,
-            left: 6,
-            right: 6,
-            child: Opacity(
-              opacity: 0.85,
-              child: Material(
-                color: Colors.black87,
-                borderRadius: BorderRadius.circular(12),
-                child: Row(
-                  children: [
-                    Expanded(child: _buildControlChips(compact: true)),
-                    IconButton(
-                      tooltip: _landscape ? 'แนวตั้ง' : 'แนวนอน',
-                      icon: const Icon(Icons.screen_rotation, size: 18, color: Colors.white),
-                      onPressed: _toggleLandscape,
-                    ),
-                    IconButton(
-                      tooltip: 'ออกเต็มจอ',
-                      icon: const Icon(Icons.fullscreen_exit, size: 20, color: Colors.tealAccent),
-                      onPressed: () => _setFullscreen(false),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        if (immersive) _buildLandscapeSideRail(),
       ],
     );
   }
