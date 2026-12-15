@@ -1,0 +1,25 @@
+{
+  "apps": [
+    {
+      "id": "emulator",
+      "name": "Android Emulator (Edit Path)",
+      "command": "C:\\Program Files\\BlueStacks_nxt\\HD-Player.exe",
+      "args": [],
+      "icon": "gamepad"
+    },
+    {
+      "id": "notepad",
+      "name": "Notepad (Test Launch)",
+      "command": "notepad.exe",
+      "args": [],
+      "icon": "note"
+    },
+    {
+      "id": "browser",
+      "name": "Microsoft Edge",
+      "command": "msedge.exe",
+      "args": [],
+      "icon": "web"
+    }
+  ]
+}

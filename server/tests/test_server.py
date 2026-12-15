@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import os
+from fastapi.testclient import TestClient
+
+os.environ["API_TOKEN"] = "test-secret-token"
+
+from app.input_controller import InputController, MonitorRect, map_normalized_point
+from app.main import app
+
+client = TestClient(app)
+AUTH_HEADERS = {"Authorization": "Bearer test-secret-token"}
+
+
+def test_health_endpoint() -> None:
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+
+
+def test_auth_required_for_protected_routes() -> None:
+    assert client.get("/api/system/status").status_code == 401
+    assert client.get("/api/system/status", headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_system_status_and_apps() -> None:
+    res = client.get("/api/system/status", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    body = res.json()
+    assert "cpu_percent" in body
+    assert "ram_percent" in body
+    assert "zerotier_ips" in body
+
+    apps_res = client.get("/api/system/apps", headers=AUTH_HEADERS)
+    assert apps_res.status_code == 200
+    assert isinstance(apps_res.json()["apps"], list)
+
+
+def test_antigravity_status() -> None:
+    res = client.get("/api/antigravity/status", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    assert "configured" in res.json()
+
+
+def test_coordinate_mapping_clamps_bounds() -> None:
+    rect = MonitorRect(left=0, top=0, width=1920, height=1080)
+    assert map_normalized_point(0.0, 0.0, rect) == (0, 0)
+    assert map_normalized_point(1.0, 1.0, rect) == (1919, 1079)
+    assert map_normalized_point(-0.5, 1.5, rect) == (0, 1079)
+
+
+def test_input_controller_tap_and_drag_sequence() -> None:
+    ctrl = InputController(dry_run=True)
+    rect = MonitorRect(left=0, top=0, width=1000, height=1000)
+
+    r1 = ctrl.handle_event({"type": "down", "x": 0.2, "y": 0.3}, rect)
+    r2 = ctrl.handle_event({"type": "move", "x": 0.5, "y": 0.6}, rect)
+    r3 = ctrl.handle_event({"type": "up", "x": 0.5, "y": 0.6}, rect)
+
+    assert r1["ok"] and r1["action"] == "down"
+    assert r2["ok"] and r2["action"] == "move"
+    assert r3["ok"] and r3["action"] == "up"
