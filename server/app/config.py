@@ -31,6 +31,10 @@ class Settings:
     antigravity_csrf_token: str
     antigravity_project_id: str
     projects_root: Path
+    stun_url: str
+    turn_url: str
+    turn_username: str
+    turn_password: str
     config_path: Path
 
 
@@ -50,6 +54,10 @@ def get_settings() -> Settings:
         antigravity_csrf_token=os.getenv("ANTIGRAVITY_CSRF_TOKEN", "").strip(),
         antigravity_project_id=os.getenv("ANTIGRAVITY_PROJECT_ID", "").strip(),
         projects_root=projects_root,
+        stun_url=os.getenv("STUN_URL", "stun:stun.l.google.com:19302").strip(),
+        turn_url=os.getenv("TURN_URL", "").strip(),
+        turn_username=os.getenv("TURN_USERNAME", "").strip(),
+        turn_password=os.getenv("TURN_PASSWORD", "").strip(),
         config_path=cfg_path,
     )
 

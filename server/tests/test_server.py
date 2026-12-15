@@ -150,3 +150,12 @@ def test_pc_app_ui_and_phone_mirror_status() -> None:
     st = client.get("/api/phone-mirror/status", headers=AUTH_HEADERS)
     assert st.status_code == 200
     assert st.json()["sharing"] is False
+
+
+def test_webrtc_config_endpoint() -> None:
+    res = client.get("/api/webrtc/config", headers=AUTH_HEADERS)
+    assert res.status_code == 200
+    body = res.json()
+    assert "available" in body
+    assert "ice_servers" in body
+    assert body["preferred_codec"] == "H264"

@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/connection_config.dart';
+import '../services/bridge_api.dart';
 import '../utils/remote_viewport_math.dart';
 
 class _ActivePointer {
@@ -47,11 +49,19 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   StreamSubscription<dynamic>? _sub;
   Uint8List? _latestFrame;
 
+  // WebRTC H.264/UDP state
+  final RTCVideoRenderer _webrtcRenderer = RTCVideoRenderer();
+  bool _rendererReady = false;
+  RTCPeerConnection? _peerConnection;
+  RTCDataChannel? _inputChannel;
+  bool _useWebRTC = true;
+  bool _webrtcVideoReady = false;
+
   bool _connected = false;
   String _statusText = 'Disconnected';
   double _aspectRatio = 16 / 9;
 
-  int _fps = 20;
+  int _fps = 30;
   int _quality = 92;
   double _scale = 1.0;
   bool _fullscreen = false;
@@ -81,6 +91,21 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   Timer? _feedbackTimer;
 
   @override
+  void initState() {
+    super.initState();
+    _initRenderer();
+  }
+
+  Future<void> _initRenderer() async {
+    try {
+      await _webrtcRenderer.initialize();
+      if (mounted) setState(() => _rendererReady = true);
+    } catch (_) {
+      // Safe fallback in headless widget tests
+    }
+  }
+
+  @override
   void dispose() {
     _pendingDownTimer?.cancel();
     _feedbackTimer?.cancel();
@@ -91,6 +116,9 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
     _disconnect(notify: false);
+    if (_rendererReady) {
+      _webrtcRenderer.dispose();
+    }
     super.dispose();
   }
 
@@ -125,10 +153,142 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     });
   }
 
-  void _connect() {
-    _disconnect();
+  Future<void> _connect() async {
+    await _disconnect();
+    if (_useWebRTC) {
+      final ok = await _connectWebRTC();
+      if (ok || !mounted) return;
+      // Seamless automatic fallback to JPEG WebSocket if WebRTC isn't ready
+      setState(() => _statusText = 'WebRTC unavailable, falling back to JPEG...');
+    }
+    _connectJpegWs();
+  }
+
+  Future<bool> _connectWebRTC() async {
+    if (!_rendererReady) {
+      await _initRenderer();
+    }
+    if (!_rendererReady) return false;
+
     setState(() {
-      _statusText = 'Connecting to ${widget.config.host}...';
+      _statusText = 'WebRTC H.264 connecting...';
+    });
+
+    try {
+      final api = BridgeApi(widget.config);
+      final cfg = await api.getWebRTCConfig();
+      if (cfg['available'] != true) return false;
+
+      final iceServers = (cfg['ice_servers'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final hasTurn = cfg['turn_configured'] == true;
+
+      final pc = await createPeerConnection({
+        'iceServers': iceServers.isNotEmpty
+            ? iceServers
+            : [
+                {'urls': 'stun:stun.l.google.com:19302'},
+              ],
+        'sdpSemantics': 'unified-plan',
+      });
+      _peerConnection = pc;
+
+      pc.onTrack = (RTCTrackEvent event) {
+        if (event.track.kind == 'video' && event.streams.isNotEmpty && mounted) {
+          setState(() {
+            _webrtcRenderer.srcObject = event.streams.first;
+            _webrtcVideoReady = true;
+            _connected = true;
+            _statusText = hasTurn ? 'WebRTC H.264 (TURN)' : 'WebRTC H.264 (UDP)';
+          });
+        }
+      };
+
+      pc.onConnectionState = (RTCPeerConnectionState state) {
+        if (!mounted) return;
+        if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+            state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+            state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+          setState(() {
+            _connected = false;
+            _webrtcVideoReady = false;
+            _statusText = 'WebRTC ${state.name.replaceFirst("RTCPeerConnectionState", "")}';
+          });
+        }
+      };
+
+      await pc.addTransceiver(
+        kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+        init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
+      );
+
+      final dcInit = RTCDataChannelInit()..ordered = true;
+      _inputChannel = await pc.createDataChannel('input', dcInit);
+
+      final offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      // Wait briefly for local ICE gathering so SDP includes candidates
+      final gatheringDone = Completer<void>();
+      pc.onIceGatheringState = (RTCIceGatheringState state) {
+        if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
+            !gatheringDone.isCompleted) {
+          gatheringDone.complete();
+        }
+      };
+      await gatheringDone.future.timeout(
+        const Duration(milliseconds: 1500),
+        onTimeout: () {},
+      );
+
+      final localDesc = await pc.getLocalDescription();
+      if (localDesc == null || localDesc.sdp == null) {
+        await _disconnect();
+        return false;
+      }
+
+      final ans = await api.sendWebRTCOffer(
+        sdp: localDesc.sdp!,
+        type: localDesc.type ?? 'offer',
+        fps: _fps,
+        scale: _scale,
+      );
+
+      final w = (ans['width'] as num?)?.toDouble() ?? 1920;
+      final h = (ans['height'] as num?)?.toDouble() ?? 1080;
+      if (w > 0 && h > 0 && mounted) {
+        setState(() => _aspectRatio = w / h);
+      }
+
+      await pc.setRemoteDescription(
+        RTCSessionDescription(
+          ans['sdp'] as String,
+          ans['type'] as String? ?? 'answer',
+        ),
+      );
+
+      if (mounted) {
+        setState(() {
+          _connected = true;
+          _statusText = hasTurn
+              ? 'WebRTC H.264 (AWS TURN)'
+              : 'WebRTC H.264 (${w.toInt()}x${h.toInt()})';
+        });
+      }
+      return true;
+    } catch (e) {
+      await _disconnect(notify: false);
+      if (mounted) {
+        setState(() => _statusText = 'WebRTC error: $e');
+      }
+      return false;
+    }
+  }
+
+  void _connectJpegWs() {
+    setState(() {
+      _statusText = 'JPEG connecting to ${widget.config.host}...';
     });
 
     try {
@@ -146,14 +306,14 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             setState(() {
               _latestFrame = event;
               _connected = true;
-              _statusText = 'Connected';
+              _statusText = 'JPEG Connected';
             });
           } else if (event is List<int>) {
             if (!mounted) return;
             setState(() {
               _latestFrame = Uint8List.fromList(event);
               _connected = true;
-              _statusText = 'Connected';
+              _statusText = 'JPEG Connected';
             });
           } else if (event is String) {
             final msg = jsonDecode(event) as Map<String, dynamic>;
@@ -164,7 +324,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                 setState(() {
                   _aspectRatio = w / h;
                   _connected = true;
-                  _statusText = 'Connected (${w.toInt()}x${h.toInt()})';
+                  _statusText = 'JPEG (${w.toInt()}x${h.toInt()})';
                 });
               }
             }
@@ -193,13 +353,30 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     }
   }
 
-  void _disconnect({bool notify = true}) {
+  Future<void> _disconnect({bool notify = true}) async {
     _pendingDownTimer?.cancel();
     _pendingDownTimer = null;
     _sub?.cancel();
     _sub = null;
     _channel?.sink.close();
     _channel = null;
+
+    final dc = _inputChannel;
+    _inputChannel = null;
+    try {
+      await dc?.close();
+    } catch (_) {}
+
+    final pc = _peerConnection;
+    _peerConnection = null;
+    try {
+      await pc?.close();
+    } catch (_) {}
+
+    if (_rendererReady) {
+      _webrtcRenderer.srcObject = null;
+    }
+
     _pointers.clear();
     _primaryPointerId = null;
     _leftButtonDown = false;
@@ -207,14 +384,21 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     if (notify && mounted) {
       setState(() {
         _connected = false;
+        _webrtcVideoReady = false;
         _statusText = 'Disconnected';
       });
     }
   }
 
   void _sendInput(Map<String, dynamic> payload) {
-    if (_channel == null || !_connected) return;
-    _channel!.sink.add(jsonEncode(payload));
+    if (!_connected) return;
+    final encoded = jsonEncode(payload);
+    final dc = _inputChannel;
+    if (dc != null && dc.state == RTCDataChannelState.RTCDataChannelOpen) {
+      dc.send(RTCDataChannelMessage(encoded));
+      return;
+    }
+    _channel?.sink.add(encoded);
   }
 
   void _sendPointerAtViewportPos(String type, Offset viewportPos, Size viewportSize) {
@@ -506,8 +690,24 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('ตั้งค่าภาพและการควบคุม', style: Theme.of(ctx).textTheme.titleMedium),
-              const SizedBox(height: 8),
+              Text('ตั้งค่าภาพและโหมดสตรีม', style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: true, label: Text('WebRTC H.264 (เร็วสุด)')),
+                  ButtonSegment(value: false, label: Text('JPEG 4:4:4 (สำรอง)')),
+                ],
+                selected: {_useWebRTC},
+                onSelectionChanged: (v) {
+                  final next = v.first;
+                  setModalState(() => _useWebRTC = next);
+                  setState(() => _useWebRTC = next);
+                  if (_connected) {
+                    _connect();
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 children: [
@@ -811,19 +1011,22 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   }
 
   Widget _buildViewport() {
-    if (_latestFrame == null) {
+    final hasVideo = (_useWebRTC && _webrtcVideoReady) || (!_useWebRTC && _latestFrame != null) || (_latestFrame != null);
+    if (!hasVideo) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(Icons.touch_app, size: 56, color: Colors.white38),
           const SizedBox(height: 12),
-          const Text(
-            'Tap & Drag Remote Screen (Emulator Ready)',
-            style: TextStyle(color: Colors.white70),
+          Text(
+            _useWebRTC
+                ? 'WebRTC H.264 / UDP (Low Latency)'
+                : 'Tap & Drag Remote Screen (JPEG 4:4:4)',
+            style: const TextStyle(color: Colors.white70),
           ),
           const SizedBox(height: 6),
           const Text(
-            'กดปุ่ม "แนวนอน" เพื่อขยายเต็มจอ • กด "คลิกขวา" เพื่อสลับคลิกขวา',
+            'กดปุ่ม "แนวนอนเต็มจอ" เพื่อเล่นเต็มตา • กด "คลิกขวา" เพื่อสลับคลิกขวา',
             style: TextStyle(color: Colors.tealAccent, fontSize: 12),
           ),
           const SizedBox(height: 6),
@@ -850,6 +1053,18 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
           ..translateByDouble(_viewport.offset.dx, _viewport.offset.dy, 0.0, 1.0)
           ..scaleByDouble(_viewport.scale, _viewport.scale, 1.0, 1.0);
 
+        final mediaWidget = (_useWebRTC && _webrtcVideoReady)
+            ? RTCVideoView(
+                _webrtcRenderer,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+              )
+            : Image.memory(
+                _latestFrame!,
+                fit: BoxFit.fill,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.high,
+              );
+
         return ClipRect(
           child: Stack(
             children: [
@@ -871,12 +1086,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                           top: fitted.top,
                           width: fitted.width,
                           height: fitted.height,
-                          child: Image.memory(
-                            _latestFrame!,
-                            fit: BoxFit.fill,
-                            gaplessPlayback: true,
-                            filterQuality: FilterQuality.high,
-                          ),
+                          child: mediaWidget,
                         ),
                       ],
                     ),

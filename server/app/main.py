@@ -15,6 +15,7 @@ from .config import SERVER_ROOT, get_settings
 from .input_controller import InputController
 from .phone_mirror import phone_mirror_hub
 from .screen_stream import ScreenCapturer, StreamConfig
+from .webrtc_stream import webrtc_manager
 from .system_service import (
     add_allowed_app,
     create_project,
@@ -64,6 +65,14 @@ class AddAppRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     command: str = Field(..., min_length=1, max_length=500)
     icon: str = Field(default="apps", max_length=40)
+
+
+class WebRTCOfferRequest(BaseModel):
+    sdp: str = Field(..., min_length=10)
+    type: str = Field(default="offer")
+    fps: int = Field(default=30, ge=5, le=60)
+    scale: float = Field(default=1.0, ge=0.35, le=1.0)
+    monitor: int | None = None
 
 
 def _pc_app_html() -> str:
@@ -129,6 +138,31 @@ def system_delete_app(app_id: str, _token: str = Depends(require_bearer_token)) 
 @app.get("/api/phone-mirror/status")
 def phone_mirror_status(_token: str = Depends(require_bearer_token)) -> dict[str, Any]:
     return phone_mirror_hub.status()
+
+
+@app.get("/api/webrtc/config")
+def webrtc_config(_token: str = Depends(require_bearer_token)) -> dict[str, Any]:
+    return webrtc_manager.status()
+
+
+@app.post("/api/webrtc/offer")
+async def webrtc_offer(
+    body: WebRTCOfferRequest,
+    _token: str = Depends(require_bearer_token),
+) -> dict[str, Any]:
+    try:
+        return await webrtc_manager.handle_offer(
+            sdp=body.sdp,
+            sdp_type=body.type,
+            fps=body.fps,
+            scale=body.scale,
+            monitor=body.monitor,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"WebRTC handshake failed: {exc}",
+        ) from exc
 
 
 @app.post("/api/system/launch/{app_id}")

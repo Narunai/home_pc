@@ -166,6 +166,36 @@ class BridgeApi {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> getWebRTCConfig() async {
+    final res = await http
+        .get(Uri.parse('${config.httpBaseUrl}/api/webrtc/config'), headers: _headers)
+        .timeout(const Duration(seconds: 6));
+    _ensureOk(res);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> sendWebRTCOffer({
+    required String sdp,
+    required String type,
+    int fps = 30,
+    double scale = 1.0,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('${config.httpBaseUrl}/api/webrtc/offer'),
+          headers: _headers,
+          body: jsonEncode({
+            'sdp': sdp,
+            'type': type,
+            'fps': fps,
+            'scale': scale,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    _ensureOk(res);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   void _ensureOk(http.Response res) {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('HTTP ${res.statusCode}: ${res.body}');
