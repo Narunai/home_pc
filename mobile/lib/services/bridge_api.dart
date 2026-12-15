@@ -86,21 +86,65 @@ class BridgeApi {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
-  Future<List<Map<String, dynamic>>> listConversations({String query = ''}) async {
-    final uri = Uri.parse('${config.httpBaseUrl}/api/antigravity/conversations').replace(
-      queryParameters: query.trim().isNotEmpty ? {'q': query.trim()} : null,
-    );
+  Future<Map<String, dynamic>> listConversationsFull({
+    String query = '',
+    String project = '',
+    String status = '',
+    int pageSize = 60,
+  }) async {
+    final params = <String, String>{
+      'page_size': pageSize.toString(),
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+      if (project.trim().isNotEmpty) 'project': project.trim(),
+      if (status.trim().isNotEmpty) 'status': status.trim(),
+    };
+    final uri = Uri.parse('${config.httpBaseUrl}/api/antigravity/conversations')
+        .replace(queryParameters: params);
     final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 12));
     _ensureOk(res);
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = (data['conversations'] as List<dynamic>? ?? []);
-    return list.cast<Map<String, dynamic>>();
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getConversationMessages(
+    String conversationId, {
+    int limit = 150,
+  }) async {
+    final uri = Uri.parse(
+      '${config.httpBaseUrl}/api/antigravity/conversations/$conversationId/messages',
+    ).replace(queryParameters: {'limit': limit.toString()});
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 12));
+    _ensureOk(res);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateConversation(
+    String conversationId, {
+    String? title,
+    bool? pinned,
+    bool? starred,
+    bool? archived,
+  }) async {
+    final res = await http
+        .patch(
+          Uri.parse('${config.httpBaseUrl}/api/antigravity/conversations/$conversationId'),
+          headers: _headers,
+          body: jsonEncode({
+            'title': ?title,
+            'pinned': ?pinned,
+            'starred': ?starred,
+            'archived': ?archived,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _ensureOk(res);
+    return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> createConversation({
     required String prompt,
     String? title,
     String? projectName,
+    String? projectId,
     String model = 'flash',
   }) async {
     final res = await http
@@ -112,6 +156,8 @@ class BridgeApi {
             if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
             if (projectName != null && projectName.trim().isNotEmpty)
               'project_name': projectName.trim(),
+            if (projectId != null && projectId.trim().isNotEmpty)
+              'project_id': projectId.trim(),
             'model': model,
           }),
         )

@@ -3,6 +3,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../models/connection_config.dart';
 import '../services/bridge_api.dart';
+import 'conversation_detail_screen.dart';
 
 class AntigravityTab extends StatefulWidget {
   final ConnectionConfig config;
@@ -23,11 +24,17 @@ class _AntigravityTabState extends State<AntigravityTab> {
   bool _configured = false;
   bool _showSearch = false;
   bool _listening = false;
+  bool _groupByProject = true;
 
   String? _hint;
   String? _error;
   String? _selectedProject;
-  List<Map<String, dynamic>> _projects = [];
+  String? _selectedProjectId;
+  String _statusFilter = ''; // '', 'running', 'pinned', 'starred'
+  String _selectedModel = 'flash';
+
+  List<Map<String, dynamic>> _localProjects = [];
+  List<Map<String, dynamic>> _projectSummaries = [];
   List<Map<String, dynamic>> _conversations = [];
 
   @override
@@ -57,17 +64,27 @@ class _AntigravityTabState extends State<AntigravityTab> {
         api.listProjects(query: q),
       ]);
       final st = results[0] as Map<String, dynamic>;
-      final projects = results[1] as List<Map<String, dynamic>>;
+      final localProjs = results[1] as List<Map<String, dynamic>>;
       final configured = st['configured'] == true;
+
       List<Map<String, dynamic>> convs = [];
+      List<Map<String, dynamic>> summaries = [];
       if (configured) {
-        convs = await api.listConversations(query: q);
+        final convResp = await api.listConversationsFull(
+          query: q,
+          project: _selectedProject ?? '',
+          status: _statusFilter,
+          pageSize: 60,
+        );
+        convs = (convResp['conversations'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+        summaries = (convResp['projects_summary'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
       }
       if (!mounted) return;
       setState(() {
         _configured = configured;
         _hint = st['hint'] as String?;
-        _projects = projects;
+        _localProjects = localProjs;
+        _projectSummaries = summaries;
         _conversations = convs;
       });
     } catch (e) {
@@ -76,6 +93,42 @@ class _AntigravityTabState extends State<AntigravityTab> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  List<Map<String, dynamic>> _mergedProjectChips() {
+    final byName = <String, Map<String, dynamic>>{};
+    for (final s in _projectSummaries) {
+      final name = s['name']?.toString() ?? 'General';
+      byName[name.toLowerCase()] = {
+        'name': name,
+        'project_id': s['project_id']?.toString() ?? '',
+        'count': s['count'] ?? 0,
+        'running_count': s['running_count'] ?? 0,
+      };
+    }
+    for (final lp in _localProjects) {
+      final name = lp['name']?.toString() ?? '';
+      if (name.isEmpty) continue;
+      final key = name.toLowerCase();
+      byName.putIfAbsent(
+        key,
+        () => {
+          'name': name,
+          'project_id': '',
+          'count': 0,
+          'running_count': 0,
+        },
+      );
+    }
+    final list = byName.values.toList();
+    list.sort((a, b) {
+      final rCmp = (b['running_count'] as int).compareTo(a['running_count'] as int);
+      if (rCmp != 0) return rCmp;
+      final cCmp = (b['count'] as int).compareTo(a['count'] as int);
+      if (cCmp != 0) return cCmp;
+      return (a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase());
+    });
+    return list;
   }
 
   Future<void> _toggleVoiceInput() async {
@@ -200,7 +253,10 @@ class _AntigravityTabState extends State<AntigravityTab> {
     );
 
     if (created == true && mounted) {
-      setState(() => _selectedProject = nameCtrl.text.trim());
+      setState(() {
+        _selectedProject = nameCtrl.text.trim();
+        _selectedProjectId = null;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('สร้างโปรเจ็ก "${nameCtrl.text.trim()}" เรียบร้อย!')),
       );
@@ -219,12 +275,16 @@ class _AntigravityTabState extends State<AntigravityTab> {
     }
     setState(() => _sending = true);
     try {
-      await BridgeApi(widget.config).createConversation(
+      final resp = await BridgeApi(widget.config).createConversation(
         prompt: prompt,
         projectName: _selectedProject,
+        projectId: _selectedProjectId,
+        model: _selectedModel,
       );
       _promptCtrl.clear();
       if (!mounted) return;
+      final newConv = resp['conversation'] as Map<String, dynamic>?;
+      final newId = newConv?['id']?.toString();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -235,6 +295,20 @@ class _AntigravityTabState extends State<AntigravityTab> {
         ),
       );
       await _refresh();
+      if (newId != null && newId.isNotEmpty && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ConversationDetailScreen(
+              config: widget.config,
+              conversationId: newId,
+              initialTitle: prompt.length > 40 ? '${prompt.substring(0, 40)}...' : prompt,
+              projectLabel: _selectedProject ?? 'General',
+              projectId: _selectedProjectId,
+            ),
+          ),
+        );
+        if (mounted) _refresh();
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -245,24 +319,207 @@ class _AntigravityTabState extends State<AntigravityTab> {
     }
   }
 
+  void _openConversation(Map<String, dynamic> conv) async {
+    final id = conv['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    final ann = conv['annotations'] as Map<String, dynamic>? ?? {};
+    final state = conv['state'] as Map<String, dynamic>? ?? {};
+    final title = (ann['title'] as String?)?.isNotEmpty == true
+        ? ann['title'] as String
+        : (state['summary'] as String? ?? id);
+    final projLabel = conv['project_label']?.toString() ?? 'General';
+    final projId = conv['project_id']?.toString();
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ConversationDetailScreen(
+          config: widget.config,
+          conversationId: id,
+          initialTitle: title,
+          projectLabel: projLabel,
+          projectId: projId,
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
+  Widget _buildConversationTile(Map<String, dynamic> conv, {bool showProjectBadge = true}) {
+    final annotations = conv['annotations'] as Map<String, dynamic>? ?? {};
+    final state = conv['state'] as Map<String, dynamic>? ?? {};
+    final title = (annotations['title'] as String?)?.isNotEmpty == true
+        ? annotations['title'] as String
+        : (state['summary'] as String? ?? conv['id']?.toString() ?? 'Untitled');
+    final summary = state['summary']?.toString() ?? '';
+    final runState = state['runState'] as String? ?? 'RUN_STATE_IDLE';
+    final isRunning = runState.contains('RUNNING');
+    final isPinned = annotations['pinned'] == true;
+    final isStarred = annotations['starred'] == true;
+    final projectLabel = conv['project_label']?.toString() ?? 'General';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        onTap: () => _openConversation(conv),
+        leading: Icon(
+          isRunning ? Icons.autorenew : Icons.chat_bubble_outline,
+          color: isRunning ? Colors.greenAccent : Colors.tealAccent,
+        ),
+        title: Row(
+          children: [
+            if (isPinned)
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Icon(Icons.push_pin, size: 14, color: Colors.amber),
+              ),
+            if (isStarred)
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Icon(Icons.star, size: 14, color: Colors.amberAccent),
+              ),
+            Expanded(
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (summary.isNotEmpty && summary != title)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white60),
+                ),
+              ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (showProjectBadge)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      projectLabel,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ),
+                Text(
+                  isRunning ? '● กำลังรัน' : 'IDLE',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: isRunning ? Colors.greenAccent : Colors.white54,
+                      ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        trailing: const Icon(Icons.chevron_right, size: 20, color: Colors.white38),
+      ),
+    );
+  }
+
+  Widget _buildConversationList() {
+    if (_loading && _conversations.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_conversations.isEmpty) {
+      return ListView(
+        children: [
+          const SizedBox(height: 60),
+          Center(
+            child: Text(
+              _selectedProject != null
+                  ? 'ไม่พบแชทในโปรเจ็ก "$_selectedProject"'
+                  : 'ไม่พบรายการแชท (ลากลงเพื่อรีเฟรช)',
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (!_groupByProject || _selectedProject != null) {
+      return ListView.builder(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        itemCount: _conversations.length,
+        itemBuilder: (context, idx) => _buildConversationTile(
+          _conversations[idx],
+          showProjectBadge: _selectedProject == null,
+        ),
+      );
+    }
+
+    // Group conversations by project_label
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final c in _conversations) {
+      final label = c['project_label']?.toString() ?? 'General';
+      grouped.putIfAbsent(label, () => []).add(c);
+    }
+    final groupKeys = grouped.keys.toList();
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      itemCount: groupKeys.length,
+      itemBuilder: (context, idx) {
+        final projName = groupKeys[idx];
+        final items = grouped[projName]!;
+        final runningCount = items
+            .where((c) => ((c['state'] as Map?)?['runState']?.toString() ?? '').contains('RUNNING'))
+            .length;
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            initiallyExpanded: idx < 3 || runningCount > 0,
+            leading: const Icon(Icons.folder_special, color: Colors.tealAccent),
+            title: Text(projName, style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              runningCount > 0
+                  ? '${items.length} แชท • กำลังรัน $runningCount'
+                  : '${items.length} แชท',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            children: items
+                .map((c) => _buildConversationTile(c, showProjectBadge: false))
+                .toList(),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final chips = _mergedProjectChips();
+
     return Column(
       children: [
-        // Top action bar: Projects title + Search button + New Project button
+        // Top bar: View mode toggle, Search, Create Project
         Material(
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Column(
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.folder_special_outlined, size: 18),
-                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: _groupByProject ? 'สลับเป็นเรียงตามเวลา' : 'จัดกลุ่มตามโปรเจ็ก',
+                      icon: Icon(_groupByProject ? Icons.workspaces : Icons.view_list),
+                      onPressed: () => setState(() => _groupByProject = !_groupByProject),
+                    ),
                     Text(
-                      'Projects (${_projects.length})',
-                      style: Theme.of(context).textTheme.titleSmall,
+                      _groupByProject ? 'จัดกลุ่มโปรเจ็ก' : 'เรียงตามเวลา',
+                      style: Theme.of(context).textTheme.labelLarge,
                     ),
                     const Spacer(),
                     IconButton(
@@ -292,7 +549,7 @@ class _AntigravityTabState extends State<AntigravityTab> {
                       controller: _searchCtrl,
                       autofocus: true,
                       decoration: InputDecoration(
-                        hintText: 'ค้นหาชื่อโปรเจ็กหรือแชท...',
+                        hintText: 'ค้นหาชื่อโปรเจ็กหรือประวัติแชท...',
                         prefixIcon: const Icon(Icons.search, size: 20),
                         suffixIcon: IconButton(
                           icon: const Icon(Icons.clear, size: 18),
@@ -313,48 +570,87 @@ class _AntigravityTabState extends State<AntigravityTab> {
           ),
         ),
 
-        // Horizontal project chips
-        if (_projects.isNotEmpty)
-          SizedBox(
-            height: 48,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              itemCount: _projects.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, idx) {
-                if (idx == 0) {
-                  return ChoiceChip(
-                    label: const Text('ทั้งหมด'),
-                    selected: _selectedProject == null,
-                    onSelected: (_) => setState(() => _selectedProject = null),
-                  );
-                }
-                final proj = _projects[idx - 1];
-                final name = proj['name']?.toString() ?? '';
-                final hasGit = proj['has_git'] == true;
+        // Project filter chips (tapping filters conversations immediately!)
+        SizedBox(
+          height: 46,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            itemCount: chips.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, idx) {
+              if (idx == 0) {
                 return ChoiceChip(
-                  avatar: Icon(
-                    hasGit ? Icons.folder_copy : Icons.folder_outlined,
-                    size: 16,
-                  ),
-                  label: Text(name),
-                  selected: _selectedProject == name,
+                  label: const Text('ทั้งหมด'),
+                  selected: _selectedProject == null,
                   onSelected: (_) {
                     setState(() {
-                      _selectedProject = _selectedProject == name ? null : name;
+                      _selectedProject = null;
+                      _selectedProjectId = null;
                     });
+                    _refresh();
                   },
                 );
-              },
-            ),
+              }
+              final p = chips[idx - 1];
+              final name = p['name'] as String;
+              final pid = p['project_id'] as String;
+              final count = p['count'] as int;
+              final label = count > 0 ? '$name ($count)' : name;
+              return ChoiceChip(
+                label: Text(label),
+                selected: _selectedProject == name,
+                onSelected: (_) {
+                  setState(() {
+                    if (_selectedProject == name) {
+                      _selectedProject = null;
+                      _selectedProjectId = null;
+                    } else {
+                      _selectedProject = name;
+                      _selectedProjectId = pid.isNotEmpty ? pid : null;
+                    }
+                  });
+                  _refresh();
+                },
+              );
+            },
           ),
+        ),
+
+        // Status filter strip (All / Running / Pinned / Starred)
+        SizedBox(
+          height: 36,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            children: [
+              for (final entry in const [
+                ('', 'ทุกสถานะ'),
+                ('running', 'กำลังรัน'),
+                ('pinned', 'ปักหมุด'),
+                ('starred', 'ติดดาว'),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
+                    selected: _statusFilter == entry.$1,
+                    onSelected: (_) {
+                      setState(() => _statusFilter = entry.$1);
+                      _refresh();
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
 
         if (_error != null)
           MaterialBanner(
             content: Text(_error!),
             actions: [
-              TextButton(onPressed: _refresh, child: const Text('Retry')),
+              TextButton(onPressed: _refresh, child: const Text('ลองใหม่')),
             ],
           ),
         if (!_configured && _error == null && !_loading)
@@ -362,89 +658,18 @@ class _AntigravityTabState extends State<AntigravityTab> {
             margin: const EdgeInsets.all(12),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.info_outline, color: Colors.amber),
-                      SizedBox(width: 8),
-                      Text('Antigravity Bridge Not Linked Yet'),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(_hint ?? 'Launch server inside Antigravity terminal or set .env.'),
-                ],
-              ),
+              child: Text(_hint ?? 'Antigravity Bridge Not Linked Yet.'),
             ),
           ),
 
         Expanded(
           child: RefreshIndicator(
             onRefresh: _refresh,
-            child: _loading && _conversations.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : _conversations.isEmpty
-                    ? ListView(
-                        children: const [
-                          SizedBox(height: 60),
-                          Center(child: Text('ไม่พบรายการแชท (ลากลงเพื่อรีเฟรช)')),
-                        ],
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _conversations.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, idx) {
-                          final conv = _conversations[idx];
-                          final annotations = conv['annotations'] as Map<String, dynamic>? ?? {};
-                          final state = conv['state'] as Map<String, dynamic>? ?? {};
-                          final title = (annotations['title'] as String?)?.isNotEmpty == true
-                              ? annotations['title'] as String
-                              : (state['summary'] as String? ?? conv['id']?.toString() ?? 'Untitled');
-                          final runState = state['runState'] as String? ?? 'RUN_STATE_IDLE';
-                          final isRunning = runState.contains('RUNNING');
-                          final projectLabel = conv['project_label']?.toString() ?? 'General';
-
-                          return Card(
-                            child: ListTile(
-                              leading: Icon(
-                                isRunning ? Icons.autorenew : Icons.chat_bubble_outline,
-                                color: isRunning ? Colors.greenAccent : Colors.tealAccent,
-                              ),
-                              title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(
-                                  spacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context).colorScheme.primaryContainer,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        projectLabel,
-                                        style: Theme.of(context).textTheme.labelSmall,
-                                      ),
-                                    ),
-                                    Text(
-                                      runState.replaceFirst('RUN_STATE_', ''),
-                                      style: Theme.of(context).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+            child: _buildConversationList(),
           ),
         ),
 
-        // Bottom Prompt Composer with Voice Mic button
+        // Bottom Prompt Composer with Voice Mic + Model selector
         SafeArea(
           top: false,
           child: Padding(
@@ -452,17 +677,35 @@ class _AntigravityTabState extends State<AntigravityTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_selectedProject != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      'เป้าหมายโปรเจ็ก: $_selectedProject',
+                Row(
+                  children: [
+                    Text(
+                      _selectedProject != null
+                          ? 'โปรเจ็ก: $_selectedProject'
+                          : 'โปรเจ็ก: General',
                       style: Theme.of(context)
                           .textTheme
                           .labelSmall
                           ?.copyWith(color: Colors.tealAccent),
                     ),
-                  ),
+                    const Spacer(),
+                    DropdownButton<String>(
+                      value: _selectedModel,
+                      isDense: true,
+                      underline: const SizedBox.shrink(),
+                      style: Theme.of(context).textTheme.labelSmall,
+                      items: const [
+                        DropdownMenuItem(value: 'flash', child: Text('Model: Flash')),
+                        DropdownMenuItem(value: 'pro', child: Text('Model: Pro')),
+                        DropdownMenuItem(value: 'flash_lite', child: Text('Model: Lite')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedModel = v);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
                 Row(
                   children: [
                     IconButton.filledTonal(
@@ -482,7 +725,7 @@ class _AntigravityTabState extends State<AntigravityTab> {
                         decoration: InputDecoration(
                           hintText: _listening
                               ? 'กำลังฟังเสียงพูด...'
-                              : 'พิมพ์หรือกดไมค์เพื่อสั่งงาน...',
+                              : 'พิมพ์หรือกดไมค์เพื่อเริ่มแชทใหม่...',
                           border: const OutlineInputBorder(),
                           isDense: true,
                         ),

@@ -84,3 +84,49 @@ def test_projects_list_and_create(tmp_path) -> None:
     assert created.status_code == 200
     assert created.json()["project"]["name"] == "NewMobileProj"
     assert (tmp_path / "NewMobileProj" / "README.md").exists()
+
+
+def test_transcript_parser_extracts_user_assistant_and_tools(tmp_path) -> None:
+    import json
+    from app.transcript_service import get_conversation_messages
+
+    cid = "11111111-2222-3333-4444-555555555555"
+    logs_dir = tmp_path / "brain" / cid / ".system_generated" / "logs"
+    logs_dir.mkdir(parents=True)
+    lines = [
+        json.dumps(
+            {
+                "step_index": "0",
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "created_at": "2026-12-15T03:08:05Z",
+                "content": "<USER_REQUEST>\nสวัสดี\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>",
+            }
+        ),
+        json.dumps(
+            {
+                "step_index": "1",
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-15T03:08:08Z",
+                "tool_calls": [{"name": "read_file"}],
+            }
+        ),
+        json.dumps(
+            {
+                "step_index": "2",
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "created_at": "2026-12-15T03:08:10Z",
+                "model": "gemini-4-neon-high",
+                "content": "สวัสดีครับ มีอะไรให้ช่วยไหม",
+            }
+        ),
+    ]
+    (logs_dir / "transcript.jsonl").write_text("\n".join(lines), encoding="utf-8")
+
+    msgs = get_conversation_messages(cid, data_dir=tmp_path)
+    assert len(msgs) == 3
+    assert msgs[0]["role"] == "user" and msgs[0]["text"] == "สวัสดี"
+    assert msgs[1]["role"] == "tool" and "read_file" in msgs[1]["text"]
+    assert msgs[2]["role"] == "assistant" and "สวัสดีครับ" in msgs[2]["text"]

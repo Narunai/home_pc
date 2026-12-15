@@ -20,6 +20,7 @@ from .system_service import (
     list_apps,
     list_projects,
 )
+from .transcript_service import build_project_name_map, get_conversation_messages
 
 app = FastAPI(
     title="Home PC Bridge (ZeroTier + Antigravity + Touch Stream)",
@@ -39,6 +40,14 @@ class CreateConversationRequest(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     model: str = Field(default="flash")
     project_name: str | None = Field(default=None, max_length=100)
+    project_id: str | None = Field(default=None, max_length=128)
+
+
+class UpdateConversationRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    pinned: bool | None = None
+    starred: bool | None = None
+    archived: bool | None = None
 
 
 class CreateProjectRequest(BaseModel):
@@ -118,9 +127,11 @@ def antigravity_status(_token: str = Depends(require_bearer_token)) -> dict[str,
     return AntigravityClient().status()
 
 
-def _resolve_project_label(project_id: str) -> str:
+def _resolve_project_label(project_id: str, project_map: dict[str, str]) -> str:
     if not project_id or project_id == "outside-of-project":
         return "General"
+    if project_id in project_map:
+        return project_map[project_id]
     settings = get_settings()
     if settings.antigravity_project_id and project_id == settings.antigravity_project_id:
         return SERVER_ROOT.parent.name
@@ -129,26 +140,65 @@ def _resolve_project_label(project_id: str) -> str:
 
 @app.get("/api/antigravity/conversations")
 async def antigravity_list(
-    page_size: int = Query(default=30, ge=1, le=100),
+    page_size: int = Query(default=50, ge=1, le=100),
     q: str = Query(default=""),
+    project: str = Query(default=""),
+    status_filter: str = Query(default="", alias="status"),
+    include_archived: bool = Query(default=False),
     _token: str = Depends(require_bearer_token),
 ) -> dict[str, Any]:
     client = AntigravityClient()
     try:
-        data = await client.list_conversations(page_size=page_size)
+        data = await client.list_conversations(page_size=page_size, include_archived=include_archived)
     except AntigravityBridgeError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
+    project_map = build_project_name_map()
     convs = data.get("conversations", [])
     needle = q.strip().lower()
-    enriched: list[dict[str, Any]] = []
+    proj_filter = project.strip().lower()
+    st_filter = status_filter.strip().lower()
+
+    project_counts: dict[str, dict[str, Any]] = {}
+    enriched_all: list[dict[str, Any]] = []
+
     for conv in convs:
         meta = conv.get("metadata") or {}
         ann = conv.get("annotations") or {}
         st = conv.get("state") or {}
         pid = str(meta.get("projectId", ""))
-        label = _resolve_project_label(pid)
+        label = _resolve_project_label(pid, project_map)
+        run_state = str(st.get("runState", "RUN_STATE_IDLE"))
+        is_running = "RUNNING" in run_state
+
         conv["project_label"] = label
+        conv["project_id"] = pid
+
+        entry = project_counts.setdefault(
+            label,
+            {"name": label, "project_id": pid, "count": 0, "running_count": 0},
+        )
+        entry["count"] += 1
+        if is_running:
+            entry["running_count"] += 1
+        enriched_all.append(conv)
+
+    filtered: list[dict[str, Any]] = []
+    for conv in enriched_all:
+        ann = conv.get("annotations") or {}
+        st = conv.get("state") or {}
+        label = str(conv.get("project_label", "General"))
+        pid = str(conv.get("project_id", ""))
+        run_state = str(st.get("runState", "RUN_STATE_IDLE"))
+
+        if proj_filter and proj_filter != label.lower() and proj_filter != pid.lower():
+            continue
+        if st_filter == "running" and "RUNNING" not in run_state:
+            continue
+        if st_filter == "pinned" and not ann.get("pinned"):
+            continue
+        if st_filter == "starred" and not ann.get("starred"):
+            continue
         if needle:
             haystack = " ".join(
                 [
@@ -159,8 +209,17 @@ async def antigravity_list(
             ).lower()
             if needle not in haystack:
                 continue
-        enriched.append(conv)
-    data["conversations"] = enriched
+        filtered.append(conv)
+
+    # Sort pinned first, keeping recency order within each bucket
+    filtered.sort(key=lambda c: 0 if (c.get("annotations") or {}).get("pinned") else 1)
+
+    projects_summary = sorted(
+        project_counts.values(),
+        key=lambda x: (-x["running_count"], -x["count"], x["name"].lower()),
+    )
+    data["conversations"] = filtered
+    data["projects_summary"] = projects_summary
     return data
 
 
@@ -176,6 +235,60 @@ async def antigravity_get(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
 
+@app.get("/api/antigravity/conversations/{conversation_id}/messages")
+async def antigravity_messages(
+    conversation_id: str,
+    limit: int = Query(default=120, ge=1, le=500),
+    _token: str = Depends(require_bearer_token),
+) -> dict[str, Any]:
+    client = AntigravityClient()
+    project_map = build_project_name_map()
+    conversation: dict[str, Any] = {}
+    if client.is_configured:
+        try:
+            conversation = await client.get_conversation(conversation_id)
+            pid = str((conversation.get("metadata") or {}).get("projectId", ""))
+            conversation["project_label"] = _resolve_project_label(pid, project_map)
+        except AntigravityBridgeError:
+            conversation = {}
+
+    try:
+        messages = get_conversation_messages(conversation_id, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    return {
+        "conversation_id": conversation_id,
+        "conversation": conversation,
+        "messages": messages,
+    }
+
+
+@app.patch("/api/antigravity/conversations/{conversation_id}")
+async def antigravity_update(
+    conversation_id: str,
+    body: UpdateConversationRequest,
+    _token: str = Depends(require_bearer_token),
+) -> dict[str, Any]:
+    annotations: dict[str, Any] = {}
+    if body.title is not None:
+        annotations["title"] = body.title
+    if body.pinned is not None:
+        annotations["pinned"] = body.pinned
+    if body.starred is not None:
+        annotations["starred"] = body.starred
+    if body.archived is not None:
+        annotations["archived"] = body.archived
+    if not annotations:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields to update")
+
+    client = AntigravityClient()
+    try:
+        return await client.update_conversation(conversation_id, annotations)
+    except AntigravityBridgeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+
 @app.post("/api/antigravity/conversations")
 async def antigravity_create(
     body: CreateConversationRequest,
@@ -183,11 +296,29 @@ async def antigravity_create(
 ) -> dict[str, Any]:
     client = AntigravityClient()
     prompt_text = body.prompt.strip()
-    if body.project_name and body.project_name.strip():
-        proj_path = get_settings().projects_root / body.project_name.strip()
-        prompt_text = f"[Project: {body.project_name.strip()} | Path: {proj_path}]\n{prompt_text}"
+    resolved_project_id = body.project_id
+
+    if body.project_name and body.project_name.strip() and body.project_name.strip() != "General":
+        pname = body.project_name.strip()
+        # Try matching existing Antigravity project_id by folder name
+        if not resolved_project_id:
+            pmap = build_project_name_map()
+            for pid, label in pmap.items():
+                if label.lower() == pname.lower() and pid != "outside-of-project":
+                    resolved_project_id = pid
+                    break
+        proj_path = get_settings().projects_root / pname
+        if proj_path.exists():
+            prompt_text = f"[Project: {pname} | Path: {proj_path}]\n{prompt_text}"
+        else:
+            prompt_text = f"[Project: {pname}]\n{prompt_text}"
     try:
-        return await client.create_conversation(prompt=prompt_text, title=body.title, model=body.model)
+        return await client.create_conversation(
+            prompt=prompt_text,
+            title=body.title,
+            model=body.model,
+            project_id=resolved_project_id,
+        )
     except AntigravityBridgeError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 

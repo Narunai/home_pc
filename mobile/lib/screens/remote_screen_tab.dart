@@ -29,6 +29,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   int _fps = 20;
   int _quality = 60;
   double _scale = 0.75;
+  bool _fullscreen = false;
   int? _activePointerId;
 
   @override
@@ -285,112 +286,152 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return Stack(
       children: [
-        Material(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              children: [
-                Icon(
-                  _connected ? Icons.circle : Icons.circle_outlined,
-                  size: 12,
-                  color: _connected ? Colors.greenAccent : Colors.grey,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _statusText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Keyboard / Back',
-                  icon: const Icon(Icons.keyboard, size: 20),
-                  onPressed: _connected ? _showKeyboardDialog : null,
-                ),
-                IconButton(
-                  tooltip: 'Quality & FPS',
-                  icon: const Icon(Icons.tune, size: 20),
-                  onPressed: _showQualitySheet,
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: _connected ? _disconnect : _connect,
-                  icon: Icon(_connected ? Icons.stop : Icons.play_arrow, size: 18),
-                  label: Text(_connected ? 'Stop' : 'Connect'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(
-          child: Container(
-            color: Colors.black,
-            alignment: Alignment.center,
-            child: _latestFrame == null
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
+        Column(
+          children: [
+            if (!_fullscreen)
+              Material(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
                     children: [
-                      const Icon(Icons.touch_app, size: 56, color: Colors.white38),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Tap & Drag Remote Screen (Emulator Ready)',
-                        style: TextStyle(color: Colors.white70),
+                      Icon(
+                        _connected ? Icons.circle : Icons.circle_outlined,
+                        size: 12,
+                        color: _connected ? Colors.greenAccent : Colors.grey,
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'ZeroTier Host: ${widget.config.host}:${widget.config.port}',
-                        style: const TextStyle(color: Colors.white38, fontSize: 12),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _statusText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: _connect,
-                        icon: const Icon(Icons.cast_connected),
-                        label: const Text('Start Remote Screen'),
+                      IconButton(
+                        tooltip: 'Back (ESC)',
+                        icon: const Icon(Icons.arrow_back, size: 20),
+                        onPressed: _connected
+                            ? () => _sendInput({'type': 'key', 'key': 'escape'})
+                            : null,
+                      ),
+                      IconButton(
+                        tooltip: 'Keyboard / Voice',
+                        icon: const Icon(Icons.keyboard, size: 20),
+                        onPressed: _connected ? _showKeyboardDialog : null,
+                      ),
+                      IconButton(
+                        tooltip: 'Quality & FPS',
+                        icon: const Icon(Icons.tune, size: 20),
+                        onPressed: _showQualitySheet,
+                      ),
+                      IconButton(
+                        tooltip: 'Fullscreen',
+                        icon: const Icon(Icons.fullscreen, size: 20),
+                        onPressed: _connected ? () => setState(() => _fullscreen = true) : null,
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _connected ? _disconnect : _connect,
+                        icon: Icon(_connected ? Icons.stop : Icons.play_arrow, size: 18),
+                        label: Text(_connected ? 'Stop' : 'Connect'),
                       ),
                     ],
-                  )
-                : AspectRatio(
-                    aspectRatio: _aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final size = Size(constraints.maxWidth, constraints.maxHeight);
-                        return Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerDown: (event) {
-                            if (_activePointerId != null) return;
-                            _activePointerId = event.pointer;
-                            _handlePointer('down', event.localPosition, size);
-                          },
-                          onPointerMove: (event) {
-                            if (_activePointerId != event.pointer) return;
-                            _handlePointer('move', event.localPosition, size);
-                          },
-                          onPointerUp: (event) {
-                            if (_activePointerId != event.pointer) return;
-                            _handlePointer('up', event.localPosition, size);
-                            _activePointerId = null;
-                          },
-                          onPointerCancel: (event) {
-                            if (_activePointerId != event.pointer) return;
-                            _handlePointer('up', event.localPosition, size);
-                            _activePointerId = null;
-                          },
-                          child: Image.memory(
-                            _latestFrame!,
-                            fit: BoxFit.fill,
-                            gaplessPlayback: true,
-                            filterQuality: FilterQuality.low,
-                          ),
-                        );
-                      },
-                    ),
                   ),
-          ),
+                ),
+              ),
+            Expanded(
+              child: Container(
+                color: Colors.black,
+                alignment: Alignment.center,
+                child: _latestFrame == null
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.touch_app, size: 56, color: Colors.white38),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Tap & Drag Remote Screen (Emulator Ready)',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'ZeroTier Host: ${widget.config.host}:${widget.config.port}',
+                            style: const TextStyle(color: Colors.white38, fontSize: 12),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            onPressed: _connect,
+                            icon: const Icon(Icons.cast_connected),
+                            label: const Text('Start Remote Screen'),
+                          ),
+                        ],
+                      )
+                    : AspectRatio(
+                        aspectRatio: _aspectRatio,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final size = Size(constraints.maxWidth, constraints.maxHeight);
+                            return Listener(
+                              behavior: HitTestBehavior.opaque,
+                              onPointerDown: (event) {
+                                if (_activePointerId != null) return;
+                                _activePointerId = event.pointer;
+                                _handlePointer('down', event.localPosition, size);
+                              },
+                              onPointerMove: (event) {
+                                if (_activePointerId != event.pointer) return;
+                                _handlePointer('move', event.localPosition, size);
+                              },
+                              onPointerUp: (event) {
+                                if (_activePointerId != event.pointer) return;
+                                _handlePointer('up', event.localPosition, size);
+                                _activePointerId = null;
+                              },
+                              onPointerCancel: (event) {
+                                if (_activePointerId != event.pointer) return;
+                                _handlePointer('up', event.localPosition, size);
+                                _activePointerId = null;
+                              },
+                              child: Image.memory(
+                                _latestFrame!,
+                                fit: BoxFit.fill,
+                                gaplessPlayback: true,
+                                filterQuality: FilterQuality.low,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+              ),
+            ),
+          ],
         ),
+        if (_fullscreen)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: Opacity(
+              opacity: 0.7,
+              child: Row(
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: 'Back (ESC)',
+                    icon: const Icon(Icons.arrow_back, size: 18),
+                    onPressed: () => _sendInput({'type': 'key', 'key': 'escape'}),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    tooltip: 'Exit Fullscreen',
+                    icon: const Icon(Icons.fullscreen_exit, size: 18),
+                    onPressed: () => setState(() => _fullscreen = false),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }

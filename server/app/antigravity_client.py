@@ -78,15 +78,27 @@ class AntigravityClient:
         prompt: str,
         title: str | None = None,
         model: str = "flash",
+        project_id: str | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
             "tags": ["mobile-remote"],
         }
-        if self.project_id:
-            payload["projectId"] = self.project_id
+        effective_project_id = (project_id if project_id is not None else self.project_id).strip()
+        if effective_project_id and effective_project_id != "outside-of-project":
+            payload["projectId"] = effective_project_id
         if title:
             payload["title"] = title
         if prompt.strip():
             payload["prompt"] = [{"text": prompt.strip()}]
         return await self._post("CreateConversation", payload)
+
+    async def update_conversation(
+        self,
+        conversation_id: str,
+        annotations: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await self._post(
+            "UpdateConversation",
+            {"conversationId": conversation_id, "annotations": annotations},
+        )
