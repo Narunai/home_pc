@@ -35,6 +35,9 @@ class Settings:
     turn_url: str
     turn_username: str
     turn_password: str
+    aws_host: str
+    frp_port: int
+    frp_token: str
     config_path: Path
 
 
@@ -58,6 +61,9 @@ def get_settings() -> Settings:
         turn_url=os.getenv("TURN_URL", "").strip(),
         turn_username=os.getenv("TURN_USERNAME", "").strip(),
         turn_password=os.getenv("TURN_PASSWORD", "").strip(),
+        aws_host=os.getenv("AWS_HOST", "").strip(),
+        frp_port=int(os.getenv("FRP_PORT", "7000")),
+        frp_token=os.getenv("FRP_TOKEN", "").strip(),
         config_path=cfg_path,
     )
 

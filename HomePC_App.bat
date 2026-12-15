@@ -19,6 +19,15 @@ if %errorlevel% neq 0 (
     timeout /t 3 /nobreak >nul
 )
 
+findstr /R "^AWS_HOST=..*" ".env" >nul 2>&1
+if %errorlevel% equ 0 (
+    tasklist /FI "IMAGENAME eq frpc.exe" 2>nul | find /I "frpc.exe" >nul
+    if %errorlevel% neq 0 (
+        echo Starting AWS Gateway Tunnel in background...
+        start "Home PC AWS Tunnel" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server\start_tunnel.ps1"
+    )
+)
+
 set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
 if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
 

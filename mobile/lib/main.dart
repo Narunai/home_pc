@@ -108,7 +108,7 @@ class _HomeShellState extends State<HomeShell> {
               ),
               actions: [
                 IconButton(
-                  tooltip: 'ZeroTier Settings',
+                  tooltip: 'Server Settings',
                   icon: const Icon(Icons.settings),
                   onPressed: _openSettings,
                 ),

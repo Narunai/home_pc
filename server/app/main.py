@@ -101,6 +101,7 @@ def local_bootstrap(request: Request) -> dict[str, Any]:
         "api_token": settings.api_token,
         "port": settings.port,
         "projects_root": str(settings.projects_root),
+        "aws_host": settings.aws_host,
     }
 
 

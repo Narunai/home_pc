@@ -71,20 +71,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('ZeroTier Connection Settings')),
+      appBar: AppBar(title: const Text('AWS Server Connection Settings')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           TextField(
             controller: _hostCtrl,
             decoration: const InputDecoration(
-              labelText: 'PC ZeroTier IP',
-              hintText: 'e.g. 10.147.20.10',
+              labelText: 'Server Host / IP (AWS EC2)',
+              hintText: 'e.g. 13.212.4.74',
               border: OutlineInputBorder(),
             ),
             keyboardType: TextInputType.url,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () {
+                setState(() {
+                  _hostCtrl.text = ConnectionConfig.defaultHost;
+                  _portCtrl.text = ConnectionConfig.defaultPort.toString();
+                  _tokenCtrl.text = ConnectionConfig.defaultToken;
+                  _testResult = null;
+                });
+              },
+              icon: const Icon(Icons.cloud_done_outlined, size: 18),
+              label: const Text('Use AWS Default'),
+            ),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _portCtrl,
             decoration: const InputDecoration(

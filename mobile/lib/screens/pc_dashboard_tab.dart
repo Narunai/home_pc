@@ -108,7 +108,7 @@ class _PcDashboardTabState extends State<PcDashboardTab> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'ZeroTier IPs: ${(_status!['zerotier_ips'] as List).join(', ').isEmpty ? 'Not detected' : (_status!['zerotier_ips'] as List).join(', ')}',
+                      'Server Mode: AWS Direct Gateway (${widget.config.host}:${widget.config.port})',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

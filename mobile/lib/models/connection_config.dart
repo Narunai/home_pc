@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ConnectionConfig {
   static const defaultHost = String.fromEnvironment(
     'DEFAULT_HOST',
-    defaultValue: '10.147.20.1',
+    defaultValue: '13.212.4.74',
   );
   static const defaultPort = int.fromEnvironment(
     'DEFAULT_PORT',
@@ -11,7 +11,7 @@ class ConnectionConfig {
   );
   static const defaultToken = String.fromEnvironment(
     'DEFAULT_TOKEN',
-    defaultValue: 'change-me-to-a-strong-token',
+    defaultValue: 'homepc-8787-zt',
   );
 
   final String host;
@@ -67,10 +67,17 @@ class ConnectionConfig {
   static const _kPort = 'zt_port';
   static const _kToken = 'api_token';
 
+  static const _legacyZeroTierHosts = {'10.96.111.165', '10.147.20.1'};
+
   static Future<ConnectionConfig> load() async {
     final prefs = await SharedPreferences.getInstance();
+    var host = prefs.getString(_kHost) ?? defaultHost;
+    if (_legacyZeroTierHosts.contains(host.trim())) {
+      host = defaultHost;
+      await prefs.setString(_kHost, host);
+    }
     return ConnectionConfig(
-      host: prefs.getString(_kHost) ?? defaultHost,
+      host: host,
       port: prefs.getInt(_kPort) ?? defaultPort,
       token: prefs.getString(_kToken) ?? defaultToken,
     );

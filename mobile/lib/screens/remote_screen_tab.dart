@@ -1031,7 +1031,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
           ),
           const SizedBox(height: 6),
           Text(
-            'ZeroTier Host: ${widget.config.host}:${widget.config.port}',
+            'Server: ${widget.config.host}:${widget.config.port}',
             style: const TextStyle(color: Colors.white38, fontSize: 12),
           ),
           const SizedBox(height: 16),

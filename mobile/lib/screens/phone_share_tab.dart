@@ -102,7 +102,7 @@ class _PhoneShareTabState extends State<PhoneShareTab> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  _sharing ? 'กำลังแชร์หน้าจอมือถือขึ้นคอม' : 'แชร์หน้าจอมือถือ → คอม (ZeroTier)',
+                  _sharing ? 'กำลังแชร์หน้าจอมือถือขึ้นคอม' : 'แชร์หน้าจอมือถือ → คอม (AWS Direct)',
                   style: Theme.of(context).textTheme.titleMedium,
                   textAlign: TextAlign.center,
                 ),

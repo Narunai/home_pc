@@ -208,7 +208,7 @@
     <span class="pill" id="mirrorBadge"><span class="dot" id="mirrorDot"></span><span id="mirrorText">รอมือถือแชร์จอ...</span></span>
     <span class="pill" id="fpsBadge">0 FPS</span>
     <div class="spacer"></div>
-    <span class="pill" id="ztBadge">ZeroTier: กำลังตรวจ...</span>
+    <span class="pill" id="ztBadge">AWS Gateway: กำลังตรวจ...</span>
   </header>
 
   <main>
@@ -254,7 +254,7 @@
             <div class="metric-row"><span id="diskLabel">Disk</span><span id="diskVal">-</span></div>
             <div class="bar"><div id="diskBar"></div></div>
           </div>
-          <div class="kv"><span>ZeroTier IP</span><code id="ztIpVal">-</code></div>
+          <div class="kv"><span>AWS Gateway IP</span><code id="ztIpVal">-</code></div>
           <div class="kv"><span>Port</span><code id="portVal">8787</code></div>
           <div class="kv">
             <span>API Token</span>
@@ -287,6 +287,7 @@
   <script>
     let apiToken = "";
     let serverPort = 8787;
+    let awsHost = "";
     let rotationDeg = 0;
     let frameCounter = 0;
     let lastFrameKb = 0;
@@ -309,6 +310,7 @@
           const data = await res.json();
           apiToken = data.api_token || "";
           serverPort = data.port || 8787;
+          awsHost = data.aws_host || "";
           document.getElementById("portVal").textContent = serverPort;
           document.getElementById("tokenVal").textContent = apiToken;
         }
@@ -342,11 +344,11 @@
         document.getElementById("diskLabel").textContent = `Disk (ว่าง ${s.disk_free_gb} GB)`;
         document.getElementById("diskVal").textContent = s.disk_percent.toFixed(1) + "%";
         document.getElementById("diskBar").style.width = s.disk_percent + "%";
-        const zt = (s.zerotier_ips && s.zerotier_ips.length) ? s.zerotier_ips.join(", ") : "ไม่พบ ZeroTier IP";
-        document.getElementById("ztIpVal").textContent = zt;
-        document.getElementById("ztBadge").textContent = "ZeroTier: " + zt;
+        const gatewayHost = awsHost || ((s.zerotier_ips && s.zerotier_ips[0]) || "127.0.0.1");
+        document.getElementById("ztIpVal").textContent = awsHost || "ยังไม่ได้ตั้งค่า AWS_HOST";
+        document.getElementById("ztBadge").textContent = awsHost ? ("AWS: " + awsHost) : "Local Mode";
         document.getElementById("quickConnBox").textContent =
-          `Host:  ${(s.zerotier_ips && s.zerotier_ips[0]) || "127.0.0.1"}\nPort:  ${serverPort}\nToken: ${apiToken}`;
+          `Host:  ${gatewayHost}\nPort:  ${serverPort}\nToken: ${apiToken}`;
       } catch (e) {}
     }
 
