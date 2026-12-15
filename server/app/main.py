@@ -372,7 +372,10 @@ async def ws_screen_stream(
                 )
                 await websocket.send_bytes(frame_bytes)
                 await asyncio.sleep(1.0 / max(cfg.fps, 1))
-        except (WebSocketDisconnect, RuntimeError):
+        except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
+            stop_event.set()
+        except Exception as exc:
+            print(f"[ws/stream] send_frames error: {exc}")
             stop_event.set()
 
     async def receive_inputs() -> None:
