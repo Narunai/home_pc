@@ -388,8 +388,8 @@ async def ws_screen_stream(
     websocket: WebSocket,
     token: str | None = Query(default=None),
     fps: int = Query(default=20),
-    quality: int = Query(default=60),
-    scale: float = Query(default=0.75),
+    quality: int = Query(default=90),
+    scale: float = Query(default=1.0),
     monitor: int | None = Query(default=None),
 ) -> None:
     if not verify_token_value(token):

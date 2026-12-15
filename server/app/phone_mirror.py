@@ -81,7 +81,7 @@ class PhoneMirrorHub:
         dead: list[WebSocket] = []
         for viewer in viewers:
             try:
-                await viewer.send_bytes(frame)
+                await asyncio.wait_for(viewer.send_bytes(frame), timeout=0.25)
             except Exception:
                 dead.append(viewer)
         if dead:

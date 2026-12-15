@@ -52,8 +52,8 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   double _aspectRatio = 16 / 9;
 
   int _fps = 20;
-  int _quality = 60;
-  double _scale = 0.75;
+  int _quality = 92;
+  double _scale = 1.0;
   bool _fullscreen = false;
   bool _landscape = false;
   bool _panMode = false;
@@ -538,12 +538,59 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
             children: [
               Text('ตั้งค่าภาพและการควบคุม', style: Theme.of(ctx).textTheme.titleMedium),
               const SizedBox(height: 8),
-              const Text(
-                '• แตะ / ลาก 1 นิ้ว = คลิกซ้ายและลาก (เกม Emulator)\n'
-                '• ปุ่ม "คลิกขวา" = เปิดโหมดแตะ 1 นิ้วเพื่อคลิกขวา (หรือแตะ 2 นิ้ว)\n'
-                '• ปุ่ม "ซูม +/-" หรือถ่าง 2 นิ้ว = ซูมได้สูงสุด 5x\n'
-                '• ปุ่ม "แนวนอน" = หมุนจอเป็นแนวนอนเต็มตา',
-                style: TextStyle(fontSize: 12, color: Colors.white70),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.hd, size: 16),
+                    label: const Text('ชัดเท่าจอจริง (100%)'),
+                    onPressed: () {
+                      setModalState(() {
+                        _scale = 1.0;
+                        _quality = 92;
+                        _fps = 18;
+                      });
+                      setState(() {
+                        _scale = 1.0;
+                        _quality = 92;
+                        _fps = 18;
+                      });
+                      _sendInput({'type': 'config', 'fps': _fps, 'quality': _quality, 'scale': _scale});
+                    },
+                  ),
+                  ActionChip(
+                    label: const Text('สมดุล (75%)'),
+                    onPressed: () {
+                      setModalState(() {
+                        _scale = 0.75;
+                        _quality = 75;
+                        _fps = 20;
+                      });
+                      setState(() {
+                        _scale = 0.75;
+                        _quality = 75;
+                        _fps = 20;
+                      });
+                      _sendInput({'type': 'config', 'fps': _fps, 'quality': _quality, 'scale': _scale});
+                    },
+                  ),
+                  ActionChip(
+                    label: const Text('ลื่น/ประหยัดเน็ต'),
+                    onPressed: () {
+                      setModalState(() {
+                        _scale = 0.5;
+                        _quality = 55;
+                        _fps = 25;
+                      });
+                      setState(() {
+                        _scale = 0.5;
+                        _quality = 55;
+                        _fps = 25;
+                      });
+                      _sendInput({'type': 'config', 'fps': _fps, 'quality': _quality, 'scale': _scale});
+                    },
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               Text('FPS: $_fps'),
@@ -558,19 +605,19 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                   _sendInput({'type': 'config', 'fps': _fps, 'quality': _quality, 'scale': _scale});
                 },
               ),
-              Text('JPEG Quality: $_quality%'),
+              Text('ความคมชัด (Quality): $_quality% (${_quality >= 80 ? "4:4:4 ชัดคม" : "มาตรฐาน"})'),
               Slider(
                 value: _quality.toDouble(),
                 min: 30,
-                max: 90,
-                divisions: 6,
+                max: 98,
+                divisions: 17,
                 onChanged: (v) {
                   setModalState(() => _quality = v.round());
                   setState(() => _quality = v.round());
                   _sendInput({'type': 'config', 'fps': _fps, 'quality': _quality, 'scale': _scale});
                 },
               ),
-              Text('Resolution Scale: ${(_scale * 100).round()}%'),
+              Text('ความละเอียดจอ (Scale): ${(_scale * 100).round()}%'),
               Slider(
                 value: _scale,
                 min: 0.4,
@@ -751,7 +798,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                             _latestFrame!,
                             fit: BoxFit.fill,
                             gaplessPlayback: true,
-                            filterQuality: FilterQuality.low,
+                            filterQuality: FilterQuality.high,
                           ),
                         ),
                       ],

@@ -124,7 +124,6 @@
     #phoneCanvas {
       max-width: 100%;
       max-height: 100%;
-      object-fit: contain;
       display: none;
       transition: transform 0.2s ease;
     }
@@ -223,7 +222,7 @@
         <button class="btn btn-primary" onclick="toggleFullscreen()">เต็มจอ</button>
       </div>
       <div class="stage" id="mirrorStage">
-        <img id="phoneCanvas" alt="Phone Screen" />
+        <canvas id="phoneCanvas"></canvas>
         <div class="empty-stage" id="emptyStage">
           <h2>พร้อมรับหน้าจอจากมือถือ Android</h2>
           <p>เปิดแอป <b>Home PC Remote</b> บนมือถือ → แท็บ <b>แชร์จอ</b> → กด <b>เริ่มแชร์จอมือถือขึ้นคอม</b></p>
@@ -290,7 +289,10 @@
     let serverPort = 8787;
     let rotationDeg = 0;
     let frameCounter = 0;
-    let lastBlobUrl = null;
+    let lastFrameKb = 0;
+    let rendering = false;
+    let pendingBlob = null;
+    let lastBlob = null;
     let ws = null;
 
     function authHeaders() {
@@ -317,7 +319,7 @@
       connectMirrorWs();
       setInterval(refreshTelemetry, 5000);
       setInterval(() => {
-        document.getElementById("fpsBadge").textContent = frameCounter + " FPS";
+        document.getElementById("fpsBadge").textContent = `${frameCounter} FPS • ${lastFrameKb} KB`;
         frameCounter = 0;
       }, 1000);
     }
@@ -409,6 +411,33 @@
       refreshApps();
     }
 
+    async function drawLatestBlob() {
+      if (rendering || !pendingBlob) return;
+      rendering = true;
+      const blob = pendingBlob;
+      pendingBlob = null;
+      try {
+        const bmp = await createImageBitmap(blob);
+        const canvas = document.getElementById("phoneCanvas");
+        const empty = document.getElementById("emptyStage");
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        canvas.style.display = "block";
+        empty.style.display = "none";
+        lastBlob = blob;
+        frameCounter++;
+        lastFrameKb = Math.round(blob.size / 1024);
+        updateMirrorUi(true, "");
+      } catch (_) {}
+      rendering = false;
+      if (pendingBlob) drawLatestBlob();
+    }
+
     function connectMirrorWs() {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const url = `${proto}://${location.host}/ws/phone-mirror/view?token=${encodeURIComponent(apiToken)}`;
@@ -423,18 +452,8 @@
           } catch (_) {}
           return;
         }
-        frameCounter++;
-        const img = document.getElementById("phoneCanvas");
-        const empty = document.getElementById("emptyStage");
-        const nextUrl = URL.createObjectURL(ev.data);
-        img.onload = () => {
-          if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
-          lastBlobUrl = nextUrl;
-        };
-        img.src = nextUrl;
-        img.style.display = "block";
-        empty.style.display = "none";
-        updateMirrorUi(true, "");
+        pendingBlob = ev.data;
+        drawLatestBlob();
       };
 
       ws.onclose = () => {
@@ -464,11 +483,13 @@
     }
 
     function saveScreenshot() {
-      if (!lastBlobUrl) return alert("ยังไม่มีภาพจากมือถือ");
+      if (!lastBlob) return alert("ยังไม่มีภาพจากมือถือ");
+      const url = URL.createObjectURL(lastBlob);
       const a = document.createElement("a");
-      a.href = lastBlobUrl;
-      a.download = `phone-screen-${Date.now()}.jpg`;
+      a.href = url;
+      a.download = `phone-screen-${Date.now()}.webp`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function toggleFullscreen() {

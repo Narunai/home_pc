@@ -46,6 +46,7 @@ class ScreenShareService : Service() {
 
         private const val CHANNEL_ID = "home_pc_screen_share"
         private const val NOTIF_ID = 8787
+        private const val MAX_WS_QUEUE_BYTES = 64L * 1024L
 
         @Volatile
         var isRunning: Boolean = false
@@ -66,8 +67,14 @@ class ScreenShareService : Service() {
     private var wsOpen: Boolean = false
 
     private var lastFrameSentMs: Long = 0L
-    private var minFrameIntervalMs: Long = 66L
-    private var jpegQuality: Int = 60
+    private var minFrameIntervalMs: Long = 50L
+    private var compressQuality: Int = 45
+
+    // Reused per-frame buffers to avoid GC pauses
+    private var reusableRawBmp: Bitmap? = null
+    private var reusableRawBmpWidth: Int = 0
+    private var reusableRawBmpHeight: Int = 0
+    private val reusableBaos = ByteArrayOutputStream(32 * 1024)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,10 +94,10 @@ class ScreenShareService : Service() {
                 intent.getParcelableExtra(EXTRA_RESULT_DATA)
             }
             val wsUrl = intent.getStringExtra(EXTRA_WS_URL) ?: ""
-            jpegQuality = intent.getIntExtra(EXTRA_QUALITY, 60).coerceIn(30, 90)
-            val fps = intent.getIntExtra(EXTRA_FPS, 15).coerceIn(5, 30)
+            compressQuality = intent.getIntExtra(EXTRA_QUALITY, 45).coerceIn(20, 90)
+            val fps = intent.getIntExtra(EXTRA_FPS, 20).coerceIn(5, 30)
             minFrameIntervalMs = (1000L / fps).coerceAtLeast(33L)
-            val maxWidth = intent.getIntExtra(EXTRA_MAX_WIDTH, 540).coerceIn(320, 1080)
+            val maxWidth = intent.getIntExtra(EXTRA_MAX_WIDTH, 480).coerceIn(280, 1080)
 
             if (resultCode != Activity.RESULT_OK || resultData == null || wsUrl.isBlank()) {
                 lastError = "Missing MediaProjection permission or WebSocket URL"
@@ -157,6 +164,15 @@ class ScreenShareService : Service() {
         }
     }
 
+    private fun compressFormat(): Bitmap.CompressFormat {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+    }
+
     private fun startProjectionAndStream(
         resultCode: Int,
         resultData: Intent,
@@ -189,7 +205,6 @@ class ScreenShareService : Service() {
                 captureHandler
             )
 
-            // Connect WebSocket to PC Bridge
             okHttpClient = OkHttpClient.Builder()
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -218,18 +233,18 @@ class ScreenShareService : Service() {
                 }
             )
 
-            // Compute capture resolution preserving aspect ratio
             val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             wm.defaultDisplay.getRealMetrics(metrics)
-            val screenW = metrics.widthPixels.coerceAtLeast(360)
-            val screenH = metrics.heightPixels.coerceAtLeast(360)
+            val screenW = metrics.widthPixels.coerceAtLeast(320)
+            val screenH = metrics.heightPixels.coerceAtLeast(320)
             val densityDpi = metrics.densityDpi
 
             val scale = if (screenW > maxWidth) maxWidth.toFloat() / screenW.toFloat() else 1.0f
             val capW = ((screenW * scale).toInt() / 2) * 2
             val capH = ((screenH * scale).toInt() / 2) * 2
+            val fmt = compressFormat()
 
             imageReader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
             imageReader!!.setOnImageAvailableListener(
@@ -241,7 +256,8 @@ class ScreenShareService : Service() {
                         if (!wsOpen || ws == null || now - lastFrameSentMs < minFrameIntervalMs) {
                             return@setOnImageAvailableListener
                         }
-                        if (ws.queueSize() > 512 * 1024) {
+                        // Strict 64KB queue cap: drop stale frames to eliminate lag buildup
+                        if (ws.queueSize() > MAX_WS_QUEUE_BYTES) {
                             return@setOnImageAvailableListener
                         }
                         lastFrameSentMs = now
@@ -253,18 +269,28 @@ class ScreenShareService : Service() {
                         val rowPadding = rowStride - pixelStride * capW
                         val bmpWidth = capW + rowPadding / pixelStride
 
-                        val rawBmp = Bitmap.createBitmap(bmpWidth, capH, Bitmap.Config.ARGB_8888)
+                        var rawBmp = reusableRawBmp
+                        if (rawBmp == null || rawBmp.isRecycled || reusableRawBmpWidth != bmpWidth || reusableRawBmpHeight != capH) {
+                            rawBmp?.recycle()
+                            rawBmp = Bitmap.createBitmap(bmpWidth, capH, Bitmap.Config.ARGB_8888)
+                            reusableRawBmp = rawBmp
+                            reusableRawBmpWidth = bmpWidth
+                            reusableRawBmpHeight = capH
+                        }
                         rawBmp.copyPixelsFromBuffer(buffer)
-                        val cropped = if (bmpWidth != capW) {
-                            Bitmap.createBitmap(rawBmp, 0, 0, capW, capH).also { rawBmp.recycle() }
+
+                        val toEncode = if (bmpWidth != capW) {
+                            Bitmap.createBitmap(rawBmp, 0, 0, capW, capH)
                         } else {
                             rawBmp
                         }
 
-                        val baos = ByteArrayOutputStream()
-                        cropped.compress(Bitmap.CompressFormat.JPEG, jpegQuality, baos)
-                        cropped.recycle()
-                        ws.send(baos.toByteArray().toByteString())
+                        reusableBaos.reset()
+                        toEncode.compress(fmt, compressQuality, reusableBaos)
+                        if (toEncode !== rawBmp) {
+                            toEncode.recycle()
+                        }
+                        ws.send(reusableBaos.toByteArray().toByteString())
                     } catch (e: Exception) {
                         lastError = e.message
                     } finally {
@@ -312,6 +338,12 @@ class ScreenShareService : Service() {
         } catch (_: Exception) {
         }
         mediaProjection = null
+
+        try {
+            reusableRawBmp?.recycle()
+        } catch (_: Exception) {
+        }
+        reusableRawBmp = null
 
         try {
             webSocket?.close(1000, "Stopped")

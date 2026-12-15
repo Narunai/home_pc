@@ -21,9 +21,9 @@ class _PhoneShareTabState extends State<PhoneShareTab> {
   bool _busy = false;
   String? _error;
 
-  int _fps = 15;
-  int _quality = 60;
-  int _maxWidth = 540;
+  int _fps = 20;
+  int _quality = 45;
+  int _maxWidth = 480;
   Timer? _statusTimer;
 
   @override
@@ -152,8 +152,8 @@ class _PhoneShareTabState extends State<PhoneShareTab> {
                 const SizedBox(height: 10),
                 SegmentedButton<int>(
                   segments: const [
-                    ButtonSegment(value: 480, label: Text('480p ลื่นสุด')),
-                    ButtonSegment(value: 540, label: Text('540p สมดุล')),
+                    ButtonSegment(value: 360, label: Text('360p เร็วมาก')),
+                    ButtonSegment(value: 480, label: Text('480p สมดุล')),
                     ButtonSegment(value: 720, label: Text('720p ชัด')),
                   ],
                   selected: {_maxWidth},
@@ -166,16 +166,16 @@ class _PhoneShareTabState extends State<PhoneShareTab> {
                 Slider(
                   value: _fps.toDouble(),
                   min: 10,
-                  max: 25,
-                  divisions: 3,
+                  max: 30,
+                  divisions: 4,
                   onChanged: _sharing ? null : (v) => setState(() => _fps = v.round()),
                 ),
-                Text('JPEG Quality: $_quality%'),
+                Text('WebP Quality: $_quality% (ยิ่งต่ำยิ่งไว)'),
                 Slider(
                   value: _quality.toDouble(),
-                  min: 40,
-                  max: 85,
-                  divisions: 9,
+                  min: 25,
+                  max: 80,
+                  divisions: 11,
                   onChanged: _sharing ? null : (v) => setState(() => _quality = v.round()),
                 ),
               ],

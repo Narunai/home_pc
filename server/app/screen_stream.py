@@ -14,14 +14,14 @@ from .input_controller import MonitorRect
 class StreamConfig:
     monitor_index: int = 1
     fps: int = 20
-    quality: int = 60
-    scale: float = 0.75
+    quality: int = 90
+    scale: float = 1.0
 
     def clamped(self) -> "StreamConfig":
         return StreamConfig(
             monitor_index=max(0, self.monitor_index),
             fps=min(max(self.fps, 1), 60),
-            quality=min(max(self.quality, 20), 95),
+            quality=min(max(self.quality, 20), 98),
             scale=min(max(self.scale, 0.25), 1.0),
         )
 
@@ -93,16 +93,18 @@ class ScreenCapturer:
         except Exception as exc:
             raise RuntimeError(f"Screen capture failed ({last_err}; ImageGrab: {exc})") from exc
 
-    def capture_jpeg(self, quality: int = 60, scale: float = 0.75) -> tuple[bytes, int, int]:
+    def capture_jpeg(self, quality: int = 90, scale: float = 1.0) -> tuple[bytes, int, int]:
         try:
             img = self._grab_image()
             if scale < 0.99:
                 new_w = max(1, int(img.width * scale))
                 new_h = max(1, int(img.height * scale))
-                img = img.resize((new_w, new_h), Image.Resampling.BILINEAR)
+                img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
 
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=quality, optimize=False)
+            # subsampling=0 (4:4:4) keeps text and UI edges razor-sharp like the native monitor
+            subsampling = 0 if quality >= 80 else 2
+            img.save(buf, format="JPEG", quality=quality, subsampling=subsampling, optimize=False)
             return buf.getvalue(), img.width, img.height
         except Exception as exc:
             return _render_status_frame(
