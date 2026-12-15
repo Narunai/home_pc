@@ -1,14 +1,27 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ConnectionConfig {
+  static const defaultHost = String.fromEnvironment(
+    'DEFAULT_HOST',
+    defaultValue: '10.147.20.1',
+  );
+  static const defaultPort = int.fromEnvironment(
+    'DEFAULT_PORT',
+    defaultValue: 8787,
+  );
+  static const defaultToken = String.fromEnvironment(
+    'DEFAULT_TOKEN',
+    defaultValue: 'change-me-to-a-strong-token',
+  );
+
   final String host;
   final int port;
   final String token;
 
   const ConnectionConfig({
-    this.host = '10.147.20.1',
-    this.port = 8787,
-    this.token = 'change-me-to-a-strong-token',
+    this.host = defaultHost,
+    this.port = defaultPort,
+    this.token = defaultToken,
   });
 
   String get httpBaseUrl => 'http://$host:$port';
@@ -47,9 +60,9 @@ class ConnectionConfig {
   static Future<ConnectionConfig> load() async {
     final prefs = await SharedPreferences.getInstance();
     return ConnectionConfig(
-      host: prefs.getString(_kHost) ?? '10.147.20.1',
-      port: prefs.getInt(_kPort) ?? 8787,
-      token: prefs.getString(_kToken) ?? 'change-me-to-a-strong-token',
+      host: prefs.getString(_kHost) ?? defaultHost,
+      port: prefs.getInt(_kPort) ?? defaultPort,
+      token: prefs.getString(_kToken) ?? defaultToken,
     );
   }
 
