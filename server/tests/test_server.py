@@ -140,3 +140,13 @@ def test_windows_sendinput_struct_size() -> None:
     if sys.platform == "win32":
         expected = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
         assert ctypes.sizeof(input_controller._INPUT) == expected
+
+
+def test_pc_app_ui_and_phone_mirror_status() -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Home PC Studio" in page.text
+
+    st = client.get("/api/phone-mirror/status", headers=AUTH_HEADERS)
+    assert st.status_code == 200
+    assert st.json()["sharing"] is False

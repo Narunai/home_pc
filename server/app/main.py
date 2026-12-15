@@ -4,21 +4,25 @@ import asyncio
 import json
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .antigravity_client import AntigravityBridgeError, AntigravityClient
 from .auth import require_bearer_token, verify_token_value
 from .config import SERVER_ROOT, get_settings
 from .input_controller import InputController
+from .phone_mirror import phone_mirror_hub
 from .screen_stream import ScreenCapturer, StreamConfig
 from .system_service import (
+    add_allowed_app,
     create_project,
     get_system_status,
     launch_allowed_app,
     list_apps,
     list_projects,
+    remove_allowed_app,
 )
 from .transcript_service import build_project_name_map, get_conversation_messages
 
@@ -56,6 +60,41 @@ class CreateProjectRequest(BaseModel):
     initial_prompt: str | None = Field(default=None, max_length=8000)
 
 
+class AddAppRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    command: str = Field(..., min_length=1, max_length=500)
+    icon: str = Field(default="apps", max_length=40)
+
+
+def _pc_app_html() -> str:
+    html_path = SERVER_ROOT / "static" / "pc_app.html"
+    if html_path.exists():
+        return html_path.read_text(encoding="utf-8")
+    return "<h1>Home PC Studio UI missing</h1>"
+
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/phone-view", response_class=HTMLResponse)
+def pc_desktop_app_page() -> HTMLResponse:
+    return HTMLResponse(content=_pc_app_html())
+
+
+@app.get("/local/bootstrap")
+def local_bootstrap(request: Request) -> dict[str, Any]:
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bootstrap is only accessible from the local PC.",
+        )
+    settings = get_settings()
+    return {
+        "api_token": settings.api_token,
+        "port": settings.port,
+        "projects_root": str(settings.projects_root),
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "service": "home-pc-bridge"}
@@ -69,6 +108,27 @@ def system_status(_token: str = Depends(require_bearer_token)) -> dict[str, Any]
 @app.get("/api/system/apps")
 def system_apps(_token: str = Depends(require_bearer_token)) -> dict[str, Any]:
     return {"apps": list_apps()}
+
+
+@app.post("/api/system/apps")
+def system_add_app(body: AddAppRequest, _token: str = Depends(require_bearer_token)) -> dict[str, Any]:
+    try:
+        return {"app": add_allowed_app(body.name, body.command, body.icon)}
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@app.delete("/api/system/apps/{app_id}")
+def system_delete_app(app_id: str, _token: str = Depends(require_bearer_token)) -> dict[str, Any]:
+    removed = remove_allowed_app(app_id)
+    if not removed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="App not found")
+    return {"deleted": True, "id": app_id}
+
+
+@app.get("/api/phone-mirror/status")
+def phone_mirror_status(_token: str = Depends(require_bearer_token)) -> dict[str, Any]:
+    return phone_mirror_hub.status()
 
 
 @app.post("/api/system/launch/{app_id}")
@@ -406,3 +466,51 @@ async def ws_screen_stream(
         receiver.cancel()
         controller.release_all()
         capturer.close()
+
+
+@app.websocket("/ws/phone-mirror/push")
+async def ws_phone_mirror_push(
+    websocket: WebSocket,
+    token: str | None = Query(default=None),
+) -> None:
+    if not verify_token_value(token):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid token")
+        return
+
+    await websocket.accept()
+    client_ip = websocket.client.host if websocket.client else "unknown"
+    await phone_mirror_hub.set_publisher(websocket, client_ip)
+    try:
+        while True:
+            msg = await websocket.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            data = msg.get("bytes")
+            if data:
+                await phone_mirror_hub.publish_frame(data)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        await phone_mirror_hub.clear_publisher(websocket)
+
+
+@app.websocket("/ws/phone-mirror/view")
+async def ws_phone_mirror_view(
+    websocket: WebSocket,
+    token: str | None = Query(default=None),
+) -> None:
+    client_host = websocket.client.host if websocket.client else ""
+    is_local = client_host in ("127.0.0.1", "::1", "localhost")
+    if not is_local and not verify_token_value(token):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid token")
+        return
+
+    await websocket.accept()
+    await phone_mirror_hub.add_viewer(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        await phone_mirror_hub.remove_viewer(websocket)

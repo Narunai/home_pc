@@ -45,6 +45,16 @@ class ConnectionConfig {
     );
   }
 
+  Uri phoneMirrorPushWsUri() {
+    return Uri(
+      scheme: 'ws',
+      host: host,
+      port: port,
+      path: '/ws/phone-mirror/push',
+      queryParameters: {'token': token},
+    );
+  }
+
   ConnectionConfig copyWith({String? host, int? port, String? token}) {
     return ConnectionConfig(
       host: host ?? this.host,

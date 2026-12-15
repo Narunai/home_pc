@@ -9,8 +9,9 @@ void main() {
 
     expect(find.text('Home PC Remote'), findsOneWidget);
     expect(find.text('Remote'), findsOneWidget);
+    expect(find.text('แชร์จอ'), findsOneWidget);
     expect(find.text('Antigravity'), findsOneWidget);
-    expect(find.text('PC & Apps'), findsOneWidget);
+    expect(find.text('PC'), findsOneWidget);
     expect(find.byIcon(Icons.settings), findsOneWidget);
   });
 }

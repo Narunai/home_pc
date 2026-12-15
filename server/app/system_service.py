@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import platform
 import re
 import socket
@@ -10,7 +11,7 @@ from typing import Any
 
 import psutil
 
-from .config import AppEntry, get_settings, load_allowed_apps
+from .config import AppEntry, SERVER_ROOT, get_settings, load_allowed_apps
 
 
 def detect_zerotier_ips() -> list[str]:
@@ -52,6 +53,45 @@ def list_apps() -> list[dict[str, Any]]:
         {"id": a.id, "name": a.name, "icon": a.icon, "command": a.command}
         for a in load_allowed_apps()
     ]
+
+
+def _save_apps_list(apps: list[AppEntry]) -> None:
+    target = SERVER_ROOT / "config.local.json"
+    data = {
+        "apps": [
+            {"id": a.id, "name": a.name, "command": a.command, "args": a.args, "icon": a.icon}
+            for a in apps
+        ]
+    }
+    target.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def add_allowed_app(name: str, command: str, icon: str = "apps") -> dict[str, Any]:
+    clean_name = name.strip()
+    clean_cmd = command.strip().strip('"')
+    if not clean_name or not clean_cmd:
+        raise ValueError("App name and command path are required.")
+    slug = re.sub(r"[^a-z0-9]+", "_", clean_name.lower()).strip("_") or f"app_{int(time.time())}"
+    apps = load_allowed_apps()
+    existing_ids = {a.id for a in apps}
+    app_id = slug
+    suffix = 2
+    while app_id in existing_ids:
+        app_id = f"{slug}_{suffix}"
+        suffix += 1
+    entry = AppEntry(id=app_id, name=clean_name, command=clean_cmd, args=[], icon=icon)
+    apps.append(entry)
+    _save_apps_list(apps)
+    return {"id": entry.id, "name": entry.name, "command": entry.command, "icon": entry.icon}
+
+
+def remove_allowed_app(app_id: str) -> bool:
+    apps = load_allowed_apps()
+    new_apps = [a for a in apps if a.id != app_id]
+    if len(new_apps) == len(apps):
+        return False
+    _save_apps_list(new_apps)
+    return True
 
 
 def launch_allowed_app(app_id: str) -> dict[str, Any]:

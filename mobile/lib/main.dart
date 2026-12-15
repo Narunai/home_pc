@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'models/connection_config.dart';
 import 'screens/antigravity_tab.dart';
 import 'screens/pc_dashboard_tab.dart';
+import 'screens/phone_share_tab.dart';
 import 'screens/remote_screen_tab.dart';
 import 'screens/settings_screen.dart';
 
@@ -75,6 +76,7 @@ class _HomeShellState extends State<HomeShell> {
           if (mounted) setState(() => _remoteFullscreen = fs);
         },
       ),
+      PhoneShareTab(key: ValueKey('share-${_config.host}-${_config.port}'), config: _config),
       AntigravityTab(key: ValueKey('ag-${_config.host}-${_config.port}'), config: _config),
       PcDashboardTab(key: ValueKey('pc-${_config.host}-${_config.port}'), config: _config),
     ];
@@ -128,6 +130,11 @@ class _HomeShellState extends State<HomeShell> {
                   label: 'Remote',
                 ),
                 NavigationDestination(
+                  icon: Icon(Icons.screen_share_outlined),
+                  selectedIcon: Icon(Icons.screen_share),
+                  label: 'แชร์จอ',
+                ),
+                NavigationDestination(
                   icon: Icon(Icons.auto_awesome_outlined),
                   selectedIcon: Icon(Icons.auto_awesome),
                   label: 'Antigravity',
@@ -135,7 +142,7 @@ class _HomeShellState extends State<HomeShell> {
                 NavigationDestination(
                   icon: Icon(Icons.computer_outlined),
                   selectedIcon: Icon(Icons.computer),
-                  label: 'PC & Apps',
+                  label: 'PC',
                 ),
               ],
             ),

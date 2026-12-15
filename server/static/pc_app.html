@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Home PC Studio — Phone Mirror &amp; Control</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111b2e;
+      --panel-2: #17233b;
+      --border: #223250;
+      --accent: #2dd4bf;
+      --accent-2: #38bdf8;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --danger: #f87171;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      height: 54px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .logo {
+      width: 32px; height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #0d253f, #14b8a6);
+      display: grid; place-items: center;
+      font-weight: 700; font-size: 16px; color: #fff;
+    }
+    header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+    .pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #64748b;
+    }
+    .dot.live { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .spacer { flex: 1; }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.35fr 0.95fr;
+      gap: 12px;
+      padding: 12px;
+      overflow: hidden;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; overflow-y: auto; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 10px 14px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-primary {
+      background: #0f766e;
+      border-color: #14b8a6;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #0d9488; color: #fff; }
+    .btn-danger { color: var(--danger); }
+    .btn-danger:hover { border-color: var(--danger); }
+
+    .stage {
+      flex: 1;
+      background: #050810;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      min-height: 360px;
+    }
+    #phoneCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: none;
+      transition: transform 0.2s ease;
+    }
+    .empty-stage {
+      text-align: center;
+      color: var(--muted);
+      padding: 24px;
+      max-width: 420px;
+    }
+    .empty-stage h2 { color: var(--text); font-size: 16px; margin: 0 0 8px; }
+    .empty-stage p { font-size: 13px; line-height: 1.5; margin: 6px 0; }
+    .code-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 12px;
+      text-align: left;
+      font-size: 12px;
+      font-family: Consolas, monospace;
+      color: var(--accent);
+    }
+
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .section-body { padding: 12px 14px; font-size: 13px; }
+    .metric { margin-bottom: 10px; }
+    .metric-row { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; }
+    .bar { height: 7px; border-radius: 99px; background: #1e293b; overflow: hidden; }
+    .bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); width: 0%; transition: width 0.3s; }
+
+    .app-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .app-info { flex: 1; min-width: 0; }
+    .app-name { font-size: 13px; font-weight: 600; }
+    .app-cmd { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .add-form {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr auto;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      font-size: 12px;
+    }
+    .kv code { color: var(--accent); font-family: Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">✦</div>
+    <h1>Home PC Studio</h1>
+    <span class="pill" id="mirrorBadge"><span class="dot" id="mirrorDot"></span><span id="mirrorText">รอมือถือแชร์จอ...</span></span>
+    <span class="pill" id="fpsBadge">0 FPS</span>
+    <div class="spacer"></div>
+    <span class="pill" id="ztBadge">ZeroTier: กำลังตรวจ...</span>
+  </header>
+
+  <main>
+    <!-- Left: Live Phone Screen Mirror -->
+    <section class="card">
+      <div class="card-head">
+        <span>📱 หน้าจอมือถือสด (Phone → PC Mirror)</span>
+        <div class="spacer"></div>
+        <button class="btn" onclick="rotateScreen()">หมุน 90°</button>
+        <button class="btn" onclick="saveScreenshot()">แคปภาพ</button>
+        <button class="btn btn-primary" onclick="toggleFullscreen()">เต็มจอ</button>
+      </div>
+      <div class="stage" id="mirrorStage">
+        <img id="phoneCanvas" alt="Phone Screen" />
+        <div class="empty-stage" id="emptyStage">
+          <h2>พร้อมรับหน้าจอจากมือถือ Android</h2>
+          <p>เปิดแอป <b>Home PC Remote</b> บนมือถือ → แท็บ <b>แชร์จอ</b> → กด <b>เริ่มแชร์จอมือถือขึ้นคอม</b></p>
+          <p>เมื่อเริ่มแชร์แล้ว สามารถพับแอปไปเปิดเกมหรือแอปอื่นบนมือถือได้เลย ภาพจะขึ้นที่นี่ทันที</p>
+          <div class="code-box" id="quickConnBox">กำลังโหลดค่าเชื่อมต่อ...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: PC Control Center -->
+    <div class="right-col">
+      <!-- Connection & Telemetry -->
+      <section class="card">
+        <div class="card-head">
+          <span>💻 สถานะคอมและการเชื่อมต่อ</span>
+          <div class="spacer"></div>
+          <button class="btn" onclick="refreshAll()">รีเฟรช</button>
+        </div>
+        <div class="section-body">
+          <div class="metric">
+            <div class="metric-row"><span>CPU</span><span id="cpuVal">-</span></div>
+            <div class="bar"><div id="cpuBar"></div></div>
+          </div>
+          <div class="metric">
+            <div class="metric-row"><span id="ramLabel">RAM</span><span id="ramVal">-</span></div>
+            <div class="bar"><div id="ramBar"></div></div>
+          </div>
+          <div class="metric">
+            <div class="metric-row"><span id="diskLabel">Disk</span><span id="diskVal">-</span></div>
+            <div class="bar"><div id="diskBar"></div></div>
+          </div>
+          <div class="kv"><span>ZeroTier IP</span><code id="ztIpVal">-</code></div>
+          <div class="kv"><span>Port</span><code id="portVal">8787</code></div>
+          <div class="kv">
+            <span>API Token</span>
+            <span>
+              <code id="tokenVal">••••••</code>
+              <button class="btn" style="margin-left:6px" onclick="copyToken()">คัดลอก</button>
+            </span>
+          </div>
+          <div class="kv"><span>Antigravity Bridge</span><code id="agVal">-</code></div>
+        </div>
+      </section>
+
+      <!-- App Launcher Manager -->
+      <section class="card">
+        <div class="card-head">
+          <span>🚀 จัดการแอปที่เปิดจากมือถือได้ (ไม่ต้องแก้ JSON)</span>
+        </div>
+        <div class="section-body">
+          <div id="appsList">กำลังโหลด...</div>
+          <div class="add-form">
+            <input id="newAppName" placeholder="ชื่อแอป (เช่น BlueStacks)" />
+            <input id="newAppCmd" placeholder="Path ไฟล์ .exe" />
+            <button class="btn btn-primary" onclick="addApp()">+ เพิ่ม</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    let apiToken = "";
+    let serverPort = 8787;
+    let rotationDeg = 0;
+    let frameCounter = 0;
+    let lastBlobUrl = null;
+    let ws = null;
+
+    function authHeaders() {
+      return {
+        "Authorization": "Bearer " + apiToken,
+        "Content-Type": "application/json"
+      };
+    }
+
+    async function bootstrap() {
+      try {
+        const res = await fetch("/local/bootstrap");
+        if (res.ok) {
+          const data = await res.json();
+          apiToken = data.api_token || "";
+          serverPort = data.port || 8787;
+          document.getElementById("portVal").textContent = serverPort;
+          document.getElementById("tokenVal").textContent = apiToken;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      await refreshAll();
+      connectMirrorWs();
+      setInterval(refreshTelemetry, 5000);
+      setInterval(() => {
+        document.getElementById("fpsBadge").textContent = frameCounter + " FPS";
+        frameCounter = 0;
+      }, 1000);
+    }
+
+    async function refreshAll() {
+      await Promise.all([refreshTelemetry(), refreshApps(), refreshAntigravity()]);
+    }
+
+    async function refreshTelemetry() {
+      if (!apiToken) return;
+      try {
+        const res = await fetch("/api/system/status", { headers: authHeaders() });
+        if (!res.ok) return;
+        const s = await res.json();
+        document.getElementById("cpuVal").textContent = s.cpu_percent.toFixed(1) + "%";
+        document.getElementById("cpuBar").style.width = s.cpu_percent + "%";
+        document.getElementById("ramLabel").textContent = `RAM (${s.ram_used_gb} / ${s.ram_total_gb} GB)`;
+        document.getElementById("ramVal").textContent = s.ram_percent.toFixed(1) + "%";
+        document.getElementById("ramBar").style.width = s.ram_percent + "%";
+        document.getElementById("diskLabel").textContent = `Disk (ว่าง ${s.disk_free_gb} GB)`;
+        document.getElementById("diskVal").textContent = s.disk_percent.toFixed(1) + "%";
+        document.getElementById("diskBar").style.width = s.disk_percent + "%";
+        const zt = (s.zerotier_ips && s.zerotier_ips.length) ? s.zerotier_ips.join(", ") : "ไม่พบ ZeroTier IP";
+        document.getElementById("ztIpVal").textContent = zt;
+        document.getElementById("ztBadge").textContent = "ZeroTier: " + zt;
+        document.getElementById("quickConnBox").textContent =
+          `Host:  ${(s.zerotier_ips && s.zerotier_ips[0]) || "127.0.0.1"}\nPort:  ${serverPort}\nToken: ${apiToken}`;
+      } catch (e) {}
+    }
+
+    async function refreshAntigravity() {
+      if (!apiToken) return;
+      try {
+        const res = await fetch("/api/antigravity/status", { headers: authHeaders() });
+        if (!res.ok) return;
+        const st = await res.json();
+        document.getElementById("agVal").textContent = st.configured ? "Connected (" + st.ls_address + ")" : "Not Linked";
+      } catch (e) {}
+    }
+
+    async function refreshApps() {
+      if (!apiToken) return;
+      try {
+        const res = await fetch("/api/system/apps", { headers: authHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const box = document.getElementById("appsList");
+        box.innerHTML = "";
+        (data.apps || []).forEach(app => {
+          const div = document.createElement("div");
+          div.className = "app-item";
+          div.innerHTML = `
+            <div class="app-info">
+              <div class="app-name">${escapeHtml(app.name)}</div>
+              <div class="app-cmd">${escapeHtml(app.command)}</div>
+            </div>
+            <button class="btn btn-primary" onclick="launchApp('${escapeAttr(app.id)}')">เปิด</button>
+            <button class="btn btn-danger" onclick="deleteApp('${escapeAttr(app.id)}')">ลบ</button>
+          `;
+          box.appendChild(div);
+        });
+      } catch (e) {}
+    }
+
+    async function launchApp(id) {
+      await fetch("/api/system/launch/" + encodeURIComponent(id), { method: "POST", headers: authHeaders() });
+    }
+
+    async function addApp() {
+      const name = document.getElementById("newAppName").value.trim();
+      const command = document.getElementById("newAppCmd").value.trim();
+      if (!name || !command) return alert("กรุณากรอกชื่อแอปและ Path ไฟล์ .exe");
+      const res = await fetch("/api/system/apps", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ name, command })
+      });
+      if (res.ok) {
+        document.getElementById("newAppName").value = "";
+        document.getElementById("newAppCmd").value = "";
+        refreshApps();
+      } else {
+        alert("เพิ่มไม่สำเร็จ: " + await res.text());
+      }
+    }
+
+    async function deleteApp(id) {
+      await fetch("/api/system/apps/" + encodeURIComponent(id), { method: "DELETE", headers: authHeaders() });
+      refreshApps();
+    }
+
+    function connectMirrorWs() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const url = `${proto}://${location.host}/ws/phone-mirror/view?token=${encodeURIComponent(apiToken)}`;
+      ws = new WebSocket(url);
+      ws.binaryType = "blob";
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === "status") updateMirrorUi(msg.sharing, msg.publisher_ip);
+          } catch (_) {}
+          return;
+        }
+        frameCounter++;
+        const img = document.getElementById("phoneCanvas");
+        const empty = document.getElementById("emptyStage");
+        const nextUrl = URL.createObjectURL(ev.data);
+        img.onload = () => {
+          if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+          lastBlobUrl = nextUrl;
+        };
+        img.src = nextUrl;
+        img.style.display = "block";
+        empty.style.display = "none";
+        updateMirrorUi(true, "");
+      };
+
+      ws.onclose = () => {
+        setTimeout(connectMirrorWs, 2000);
+      };
+    }
+
+    function updateMirrorUi(sharing, ip) {
+      const dot = document.getElementById("mirrorDot");
+      const text = document.getElementById("mirrorText");
+      const img = document.getElementById("phoneCanvas");
+      const empty = document.getElementById("emptyStage");
+      if (sharing) {
+        dot.classList.add("live");
+        text.textContent = ip ? `กำลังแชร์จอจาก ${ip}` : "กำลังรับภาพจากมือถือ";
+      } else {
+        dot.classList.remove("live");
+        text.textContent = "รอมือถือแชร์จอ...";
+        img.style.display = "none";
+        empty.style.display = "block";
+      }
+    }
+
+    function rotateScreen() {
+      rotationDeg = (rotationDeg + 90) % 360;
+      document.getElementById("phoneCanvas").style.transform = `rotate(${rotationDeg}deg)`;
+    }
+
+    function saveScreenshot() {
+      if (!lastBlobUrl) return alert("ยังไม่มีภาพจากมือถือ");
+      const a = document.createElement("a");
+      a.href = lastBlobUrl;
+      a.download = `phone-screen-${Date.now()}.jpg`;
+      a.click();
+    }
+
+    function toggleFullscreen() {
+      const stage = document.getElementById("mirrorStage");
+      if (!document.fullscreenElement) stage.requestFullscreen();
+      else document.exitFullscreen();
+    }
+
+    function copyToken() {
+      navigator.clipboard.writeText(apiToken);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function escapeAttr(s) {
+      return String(s).replace(/'/g, "\\'");
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
