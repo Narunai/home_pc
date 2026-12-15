@@ -159,3 +159,55 @@ def test_webrtc_config_endpoint() -> None:
     assert "available" in body
     assert "ice_servers" in body
     assert body["preferred_codec"] == "H264"
+
+
+def test_python_reverse_tunnel_end_to_end() -> None:
+    import asyncio
+    import importlib.util
+    from pathlib import Path
+    from app.tunnel_client import run_tunnel_session
+
+    tunnel_srv_path = Path(__file__).resolve().parents[2] / "deploy" / "aws-bangkok" / "tunnel_server.py"
+    spec = importlib.util.spec_from_file_location("tunnel_server", tunnel_srv_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    async def run() -> None:
+        async def echo_handler(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+            data = await r.readexactly(5)
+            w.write(b"ACK:" + data)
+            await w.drain()
+            w.close()
+
+        echo_srv = await asyncio.start_server(echo_handler, "127.0.0.1", 0)
+        echo_port = echo_srv.sockets[0].getsockname()[1]
+
+        tunnel_srv = mod.ReverseTunnelServer(control_port=0, public_port=0, token="sec-tok")
+        ctrl_port, pub_port = await tunnel_srv.start()
+
+        stop_evt = asyncio.Event()
+        client_task = asyncio.create_task(
+            run_tunnel_session("127.0.0.1", ctrl_port, echo_port, "sec-tok", stop_event=stop_evt)
+        )
+        await asyncio.sleep(0.15)
+
+        try:
+            pub_r, pub_w = await asyncio.open_connection("127.0.0.1", pub_port)
+            pub_w.write(b"HELLO")
+            await pub_w.drain()
+            reply = await asyncio.wait_for(pub_r.readexactly(9), timeout=3.0)
+            assert reply == b"ACK:HELLO"
+            pub_w.close()
+        finally:
+            stop_evt.set()
+            client_task.cancel()
+            try:
+                await client_task
+            except BaseException:
+                pass
+            await tunnel_srv.close()
+            echo_srv.close()
+            await echo_srv.wait_closed()
+
+    asyncio.run(run())

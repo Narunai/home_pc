@@ -21,10 +21,10 @@ if %errorlevel% neq 0 (
 
 findstr /R "^AWS_HOST=..*" ".env" >nul 2>&1
 if %errorlevel% equ 0 (
-    tasklist /FI "IMAGENAME eq frpc.exe" 2>nul | find /I "frpc.exe" >nul
+    powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -match 'app\.tunnel_client' }) { exit 0 } else { exit 1 }"
     if %errorlevel% neq 0 (
         echo Starting AWS Gateway Tunnel in background...
-        start "Home PC AWS Tunnel" /min powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server\start_tunnel.ps1"
+        start "Home PC AWS Tunnel" /min cmd /c ".venv\Scripts\python.exe -m app.tunnel_client"
     )
 )
 
