@@ -47,25 +47,27 @@ class AntigravityClient:
             raise AntigravityBridgeError(
                 "Antigravity LS is not configured. Set ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN."
             )
-        url = f"http://{self.ls_address}/product.v1.ConversationService/{method}"
+        addr = self.ls_address.replace("localhost:", "127.0.0.1:")
+        url = f"http://{addr}/product.v1.ConversationService/{method}"
         headers = {
             "Content-Type": "application/json",
             "Connect-Protocol-Version": "1",
             "x-antigravity-csrf-token": self.csrf_token,
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(url, headers=headers, json=body)
-            if resp.status_code >= 400:
-                raise AntigravityBridgeError(f"Antigravity LS error ({resp.status_code}): {resp.text[:300]}")
-            return resp.json()
+        try:
+            async with httpx.AsyncClient(timeout=15.0, trust_env=False) as client:
+                resp = await client.post(url, headers=headers, json=body)
+                if resp.status_code >= 400:
+                    raise AntigravityBridgeError(f"Antigravity LS error ({resp.status_code}): {resp.text[:300]}")
+                return resp.json()
+        except httpx.HTTPError as exc:
+            raise AntigravityBridgeError(f"Antigravity LS request failed: {exc}") from exc
 
     async def list_conversations(self, page_size: int = 20, include_archived: bool = False) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "pageSize": min(max(page_size, 1), 100),
             "includeArchived": include_archived,
         }
-        if self.project_id:
-            payload["projectId"] = self.project_id
         return await self._post("ListConversations", payload)
 
     async def get_conversation(self, conversation_id: str) -> dict[str, Any]:
