@@ -185,6 +185,16 @@ class InputController:
                 self._is_dragging = False
             return {"ok": True, "action": "up", "x": x, "y": y}
 
+        if action == "double_click":
+            x, y = map_normalized_point(payload.get("x", 0.5), payload.get("y", 0.5), rect)
+            self._set_cursor(x, y)
+            self._mouse_event(MOUSEEVENTF_LEFTDOWN)
+            self._mouse_event(MOUSEEVENTF_LEFTUP)
+            self._mouse_event(MOUSEEVENTF_LEFTDOWN)
+            self._mouse_event(MOUSEEVENTF_LEFTUP)
+            self._is_dragging = False
+            return {"ok": True, "action": "double_click", "x": x, "y": y}
+
         if action == "right_click":
             x, y = map_normalized_point(payload.get("x", 0.5), payload.get("y", 0.5), rect)
             self._set_cursor(x, y)

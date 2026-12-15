@@ -80,6 +80,8 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
   bool _leftButtonDown = false;
   Timer? _pendingDownTimer;
   Offset? _pendingDownPos;
+  DateTime? _lastTapTime;
+  Offset? _lastTapPos;
 
   bool _twoFingerActive = false;
   bool _twoFingerWasPinchOrPan = false;
@@ -406,6 +408,8 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
     _primaryPointerId = null;
     _leftButtonDown = false;
     _twoFingerActive = false;
+    _lastTapTime = null;
+    _lastTapPos = null;
     if (notify && mounted) {
       setState(() {
         _connected = false;
@@ -578,6 +582,8 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
         _twoFingerActive = false;
         _twoFingerWasPinchOrPan = false;
         _primaryPointerId = null;
+        _lastTapTime = null;
+        _lastTapPos = null;
       }
       return;
     }
@@ -590,18 +596,52 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
         _sendPointerAtViewportPos('right_click', event.localPosition, viewportSize);
         HapticFeedback.lightImpact();
         _showTapFeedback(event.localPosition, isRightClick: true);
+        _lastTapTime = null;
+        _lastTapPos = null;
       } else if (!_panMode && !cancelled) {
+        final now = DateTime.now();
+        final isShortTap = (event.localPosition - ptr.downPos).distance <= 18.0 &&
+            now.difference(ptr.downTime).inMilliseconds <= 320;
+        final isDoubleTap = isShortTap &&
+            _lastTapTime != null &&
+            _lastTapPos != null &&
+            now.difference(_lastTapTime!).inMilliseconds <= 420 &&
+            (event.localPosition - _lastTapPos!).distance <= 36.0;
+
+        if (isDoubleTap) {
+          final targetPos = _lastTapPos!;
+          if (_leftButtonDown) {
+            _sendPointerAtViewportPos('up', targetPos, viewportSize);
+            _leftButtonDown = false;
+          }
+          _sendPointerAtViewportPos('double_click', targetPos, viewportSize);
+          _showTapFeedback(targetPos, isRightClick: false);
+          _lastTapTime = null;
+          _lastTapPos = null;
+        } else {
+          if (_leftButtonDown) {
+            _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
+            _leftButtonDown = false;
+          } else if (_pendingDownPos != null) {
+            _sendPointerAtViewportPos('down', event.localPosition, viewportSize);
+            _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
+            _showTapFeedback(event.localPosition, isRightClick: false);
+          }
+          if (isShortTap) {
+            _lastTapTime = now;
+            _lastTapPos = event.localPosition;
+          } else {
+            _lastTapTime = null;
+            _lastTapPos = null;
+          }
+        }
+      } else {
         if (_leftButtonDown) {
           _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
           _leftButtonDown = false;
-        } else if (_pendingDownPos != null) {
-          _sendPointerAtViewportPos('down', event.localPosition, viewportSize);
-          _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
-          _showTapFeedback(event.localPosition, isRightClick: false);
         }
-      } else if (_leftButtonDown) {
-        _sendPointerAtViewportPos('up', event.localPosition, viewportSize);
-        _leftButtonDown = false;
+        _lastTapTime = null;
+        _lastTapPos = null;
       }
       _pendingDownPos = null;
       _primaryPointerId = null;

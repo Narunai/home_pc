@@ -211,3 +211,14 @@ def test_python_reverse_tunnel_end_to_end() -> None:
             await echo_srv.wait_closed()
 
     asyncio.run(run())
+
+
+def test_input_controller_double_click() -> None:
+    controller = InputController(dry_run=True)
+    rect = MonitorRect(left=0, top=0, width=1920, height=1080)
+    res = controller.handle_event({"type": "double_click", "x": 0.5, "y": 0.5}, rect)
+    assert res["ok"] is True
+    assert res["action"] == "double_click"
+    assert res["x"] == 960
+    assert res["y"] == 540
+
