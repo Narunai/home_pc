@@ -39,6 +39,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  bool _remoteFullscreen = false;
   ConnectionConfig _config = const ConnectionConfig();
 
   @override
@@ -67,62 +68,77 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final tabs = [
-      RemoteScreenTab(key: ValueKey('remote-${_config.host}-${_config.port}'), config: _config),
+      RemoteScreenTab(
+        key: ValueKey('remote-${_config.host}-${_config.port}'),
+        config: _config,
+        onFullscreenChanged: (fs) {
+          if (mounted) setState(() => _remoteFullscreen = fs);
+        },
+      ),
       AntigravityTab(key: ValueKey('ag-${_config.host}-${_config.port}'), config: _config),
       PcDashboardTab(key: ValueKey('pc-${_config.host}-${_config.port}'), config: _config),
     ];
 
+    final hideChrome = _index == 0 && _remoteFullscreen;
+
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0D253F), Color(0xFF14B8A6)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(8),
+      appBar: hideChrome
+          ? null
+          : AppBar(
+              title: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF0D253F), Color(0xFF14B8A6)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.auto_awesome, size: 18, color: Colors.white),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text('Home PC Remote'),
+                ],
               ),
-              child: const Icon(Icons.auto_awesome, size: 18, color: Colors.white),
+              actions: [
+                IconButton(
+                  tooltip: 'ZeroTier Settings',
+                  icon: const Icon(Icons.settings),
+                  onPressed: _openSettings,
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            const Text('Home PC Remote'),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'ZeroTier Settings',
-            icon: const Icon(Icons.settings),
-            onPressed: _openSettings,
-          ),
-        ],
-      ),
       body: tabs[_index],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.touch_app_outlined),
-            selectedIcon: Icon(Icons.touch_app),
-            label: 'Remote',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome),
-            label: 'Antigravity',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.computer_outlined),
-            selectedIcon: Icon(Icons.computer),
-            label: 'PC & Apps',
-          ),
-        ],
-      ),
+      bottomNavigationBar: hideChrome
+          ? null
+          : NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() {
+                _index = i;
+                if (i != 0) _remoteFullscreen = false;
+              }),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.touch_app_outlined),
+                  selectedIcon: Icon(Icons.touch_app),
+                  label: 'Remote',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.auto_awesome_outlined),
+                  selectedIcon: Icon(Icons.auto_awesome),
+                  label: 'Antigravity',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.computer_outlined),
+                  selectedIcon: Icon(Icons.computer),
+                  label: 'PC & Apps',
+                ),
+              ],
+            ),
     );
   }
 }
